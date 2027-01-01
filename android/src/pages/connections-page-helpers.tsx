@@ -1,35 +1,57 @@
-import { HOME_STREAM_RECOVERY_SOURCE_TABLE, STREAM_MACHINE_ACTIVATION_TABLE, STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE } from './connections-page-helpers.tables.generated';
 // @policy-table
-import { decideWorkspaceFact } from '@zterm/shared/workspace/workspace-policy-wasm';
-import type { CSSProperties } from 'react';
-import { MinimalIcon } from '../components/ambient';
-import { resolveRemoteWindowRestoreApp, type RemoteWindowHostAppRecord } from '../components/terminal/remote-window-overlay-storage';
 import {
   DIRECT_ENDPOINT_ROUTE_RULE_TABLE,
   classifyDirectEndpointRouteKind,
   createStorageSchemaTable,
   formatRemoteWindowAppName,
   isDesktopDisplayTarget,
-  recordRemoteStreamHistory,
-  writeRememberedStreamTarget,
   isPrivateLanIpv4EndpointHost,
   isTailscaleEndpointHost,
   matchSavedStreamSessionTarget,
   readRemoteStreamHistory,
+  recordRemoteStreamHistory,
+  writeRememberedStreamTarget,
 } from '@zterm/shared';
-import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
+import { makeV3Chip } from '@zterm/shared/chips/v3-chip-wasm';
+import type { CSSProperties } from 'react';
+import { MinimalIcon } from '../components/ambient';
+import { findFirstInList, mapList } from '../components/terminal/remote-window-overlay-geometry';
 import {
-  mobileTheme,
-  type RemoteWindowNetworkPolicy,
-} from '../lib/mobile-ui';
+  resolveRemoteWindowRestoreApp,
+  type RemoteWindowHostAppRecord,
+} from '../components/terminal/remote-window-overlay-storage';
+import { hasRelayRtcCandidate } from '../lib/home-connection-projection';
+import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
+import { mobileTheme, type RemoteWindowNetworkPolicy } from '../lib/mobile-ui';
+import { formatServerDisplayLabel } from '../lib/server-identity';
 import type {
   Host,
   RemoteWindowStreamTargetManifest,
   Session,
   TraversalRelayDeviceSnapshot,
 } from '../lib/types';
-import { hasRelayRtcCandidate } from '../lib/home-connection-projection';
-import { formatServerDisplayLabel } from '../lib/server-identity';
+import {
+  HOME_STREAM_RECOVERY_SOURCE_TABLE,
+  STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE,
+  STREAM_MACHINE_ACTIVATION_TABLE,
+} from './connections-page-helpers.tables.generated';
+
+const evalConnectionsHome = makeV3Chip<Record<string, unknown>, Record<string, unknown>>(
+  'connections_home_eval',
+);
+
+function pickBool<T>(flag: boolean, whenTrue: T, whenFalse: T): T {
+  const table: Record<'true' | 'false', T> = { true: whenTrue, false: whenFalse };
+  return table[String(flag) as 'true' | 'false'];
+}
+
+function callBool<T>(flag: boolean, whenTrue: { (): T }, whenFalse: { (): T }): T {
+  return pickBool(flag, whenTrue, whenFalse)();
+}
+
+function readStreamTargetId(target: RemoteWindowStreamTargetManifest): string {
+  return target.streamTargetId;
+}
 
 export interface HostActiveStreamSummary {
   streamId: string;
@@ -57,49 +79,47 @@ export const isPrivateLanIpv4Host = isPrivateLanIpv4EndpointHost;
 export const isTailscaleHost = isTailscaleEndpointHost;
 
 export function isIpLikeServerLabel(label: string | null | undefined): boolean {
-  const trimmed = (label || '').trim();
-  return !trimmed
-    || /^(\d{1,3}\.){3}\d{1,3}(:\d+)?$/.test(trimmed)
-    || /^\[?[0-9a-f:]+\]?(?::\d+)?$/i.test(trimmed);
+  return Boolean(evalConnectionsHome({ op: 'is-ip-like-label', label: label ?? '' }).isIpLike);
 }
 
 export const DIRECT_ROUTE_KIND_RULE_TABLE = DIRECT_ENDPOINT_ROUTE_RULE_TABLE;
 export const classifyDirectRouteKind = classifyDirectEndpointRouteKind;
 
+function endpointMatchesHost(
+  endpoints: NonNullable<TraversalRelayDeviceSnapshot['daemon']>['endpoints'],
+  bridgeHostTrimmed: string,
+): boolean {
+  const list = endpoints || [];
+  function matchEp(ep: NonNullable<typeof list>[number]): boolean {
+    return ep.host?.trim() === bridgeHostTrimmed;
+  }
+  return Boolean(findFirstInList(list, matchEp));
+}
+
 export function resolvePreferredServerName(host: Host, relayDevices: TraversalRelayDeviceSnapshot[]): string {
   const formattedName = formatServerDisplayLabel(host.name) || host.name.trim();
   const bridgeHostTrimmed = host.bridgeHost.trim();
-  const matchedDevice = relayDevices.find((device) => (
-    (host.daemonHostId && device.daemon?.hostId === host.daemonHostId)
-    || (host.relayHostId && device.daemon?.hostId === host.relayHostId)
-    || (host.relayDeviceId && device.deviceId === host.relayDeviceId)
-    || (bridgeHostTrimmed && (device.daemon?.endpoints || []).some((ep) => ep.host?.trim() === bridgeHostTrimmed))
-  ));
+  function matchesDevice(device: TraversalRelayDeviceSnapshot): boolean {
+    return Boolean(
+      (host.daemonHostId && device.daemon?.hostId === host.daemonHostId)
+      || (host.relayHostId && device.daemon?.hostId === host.relayHostId)
+      || (host.relayDeviceId && device.deviceId === host.relayDeviceId)
+      || (bridgeHostTrimmed && endpointMatchesHost(device.daemon?.endpoints, bridgeHostTrimmed)),
+    );
+  }
+  const matchedDevice = findFirstInList(relayDevices, matchesDevice);
   const daemonLabel = formatServerDisplayLabel(host.daemonHostId || host.relayHostId || '');
-  return formattedName && !isIpLikeServerLabel(formattedName)
-    ? formattedName
-    : matchedDevice?.deviceName?.trim()
-      ? matchedDevice.deviceName.trim()
-      : daemonLabel && !isIpLikeServerLabel(daemonLabel)
-        ? daemonLabel
-        : formattedName || bridgeHostTrimmed || 'server';
+  return evalConnectionsHome({
+    op: 'preferred-server-name',
+    formattedName,
+    matchedDeviceName: matchedDevice?.deviceName ?? '',
+    daemonLabel,
+    bridgeHost: bridgeHostTrimmed,
+  }).name as string;
 }
 
-const TRANSIENT_STREAM_CATALOG_ERROR_TOKENS = [
-  'socket=missing',
-  'channel=closed',
-  'requires an open daemon connection',
-  'not connected',
-  'closed',
-  'timeout',
-  'timed out',
-  'network',
-  'econn',
-] as const;
-
 export function isTransientStreamCatalogError(message: string): boolean {
-  const lower = message.toLowerCase();
-  return TRANSIENT_STREAM_CATALOG_ERROR_TOKENS.some((token) => lower.includes(token));
+  return Boolean(evalConnectionsHome({ op: 'is-transient-catalog-error', message }).transient);
 }
 
 export const NETWORK_POLICY_OPTIONS: ReadonlyArray<{ id: RemoteWindowNetworkPolicy; label: string }> = [
@@ -134,17 +154,69 @@ function failCorruptRecordMap(): never {
 }
 
 function parseJsonRecordMap<T>(raw: string | null): Record<string, T> {
-  const parsed: unknown = raw ? JSON.parse(raw) : {};
+  const parsed: unknown = callBool(
+    Boolean(raw),
+    function decode() { return JSON.parse(raw as string); },
+    function empty() { return {}; },
+  );
   const invalid = !parsed || typeof parsed !== 'object' || Array.isArray(parsed);
-  return invalid ? failCorruptRecordMap() : parsed as Record<string, T>;
+  return callBool(
+    invalid,
+    failCorruptRecordMap,
+    function valid() { return parsed as Record<string, T>; },
+  );
+}
+
+function parseStringRecordMap(raw: string | null): Record<string, string> {
+  return parseJsonRecordMap<string>(raw);
+}
+
+function parseUsageRecordMap(raw: string | null): Record<string, ServerUsageRecord> {
+  return parseJsonRecordMap<ServerUsageRecord>(raw);
+}
+
+function serializeRecordMap(value: object): string {
+  return JSON.stringify(value);
+}
+
+function parseLastStreamSession(raw: string | null): LastStreamSessionRecord | null {
+  return callBool(
+    !raw,
+    function missing() { return null; },
+    function decode() {
+      const parsed = JSON.parse(raw as string) as Partial<LastStreamSessionRecord>;
+      return callBool(
+        Boolean(parsed.machineKey && parsed.streamTargetId),
+        function valid() {
+          return {
+            machineKey: parsed.machineKey!,
+            machineLabel: parsed.machineLabel || parsed.machineKey!,
+            hostId: parsed.hostId,
+            streamTargetId: parsed.streamTargetId!,
+            appBundleId: parsed.appBundleId || '',
+            title: parsed.title || parsed.streamTargetId!,
+            savedAt: pickBool(typeof parsed.savedAt === 'number', parsed.savedAt as number, Date.now()),
+          };
+        },
+        function invalid() { return null; },
+      );
+    },
+  );
+}
+
+function serializeLastStreamSession(record: LastStreamSessionRecord | null): string | null {
+  return callBool(
+    Boolean(record),
+    function encode() { return JSON.stringify(record); },
+    function empty() { return null; },
+  );
 }
 
 export const STREAM_CATALOG_RETRY_DELAYS_MS = [350, 600, 1000, 1200, 1500, 1500] as const;
 
 export function resolveStreamCatalogRetryDelayMs(attempt: number): number | null {
-  return attempt >= 0 && attempt < STREAM_CATALOG_RETRY_DELAYS_MS.length
-    ? STREAM_CATALOG_RETRY_DELAYS_MS[attempt]!
-    : null;
+  const delay = evalConnectionsHome({ op: 'catalog-retry-delay', attempt: Math.trunc(attempt) }).delayMs;
+  return (delay as number | null | undefined) ?? null;
 }
 
 export const CONNECTIONS_PAGE_STORAGE_TABLE = createStorageSchemaTable({
@@ -152,21 +224,8 @@ export const CONNECTIONS_PAGE_STORAGE_TABLE = createStorageSchemaTable({
     kind: 'custom',
     key: LAST_STREAM_SESSION_STORAGE_KEY,
     fallback: null as LastStreamSessionRecord | null,
-    parse: (raw): LastStreamSessionRecord | null => !raw ? null : (() => {
-      const parsed = JSON.parse(raw) as Partial<LastStreamSessionRecord>;
-      return parsed.machineKey && parsed.streamTargetId
-        ? {
-          machineKey: parsed.machineKey,
-          machineLabel: parsed.machineLabel || parsed.machineKey,
-          hostId: parsed.hostId,
-          streamTargetId: parsed.streamTargetId,
-          appBundleId: parsed.appBundleId || '',
-          title: parsed.title || parsed.streamTargetId,
-          savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
-        }
-        : null;
-    })(),
-    serialize: (record: LastStreamSessionRecord | null) => (record ? JSON.stringify(record) : null),
+    parse: parseLastStreamSession,
+    serialize: serializeLastStreamSession,
   },
   autoResumeStream: {
     kind: 'boolean',
@@ -179,27 +238,37 @@ export const CONNECTIONS_PAGE_STORAGE_TABLE = createStorageSchemaTable({
     kind: 'custom',
     key: SERVER_ALIASES_STORAGE_KEY,
     fallback: {} as Record<string, string>,
-    parse: (raw) => parseJsonRecordMap<string>(raw),
-    serialize: (aliases: Record<string, string>) => JSON.stringify(aliases),
+    parse: parseStringRecordMap,
+    serialize: serializeRecordMap,
   },
   serverUsage: {
     kind: 'custom',
     key: SERVER_USAGE_STORAGE_KEY,
     fallback: {} as Record<string, ServerUsageRecord>,
-    parse: (raw) => parseJsonRecordMap<ServerUsageRecord>(raw),
-    serialize: (usage: Record<string, ServerUsageRecord>) => JSON.stringify(usage),
+    parse: parseUsageRecordMap,
+    serialize: serializeRecordMap,
   },
 });
 
 export function readLastStreamSession(): LastStreamSessionRecord | null {
   const latest = readRemoteStreamHistory()[0];
-  return latest?.targetId && latest.appBundleId
-    ? {
-      machineKey: latest.hostKey, machineLabel: latest.hostLabel, hostId: latest.hostId,
-      streamTargetId: latest.targetId, title: latest.targetTitle,
-      appBundleId: latest.appBundleId, savedAt: latest.updatedAt,
-    }
-    : CONNECTIONS_PAGE_STORAGE_TABLE.lastStreamSession.read();
+  return callBool<LastStreamSessionRecord | null>(
+    Boolean(latest?.targetId && latest.appBundleId),
+    function fromHistory() {
+      return {
+        machineKey: latest!.hostKey,
+        machineLabel: latest!.hostLabel,
+        hostId: latest!.hostId,
+        streamTargetId: latest!.targetId!,
+        title: latest!.targetTitle,
+        appBundleId: latest!.appBundleId!,
+        savedAt: latest!.updatedAt,
+      };
+    },
+    function fromStorage() {
+      return CONNECTIONS_PAGE_STORAGE_TABLE.lastStreamSession.read();
+    },
+  );
 }
 
 export function writeLastStreamSession(record: LastStreamSessionRecord): void {
@@ -221,14 +290,24 @@ export function rememberPlayingStream(host: Host, target: RemoteWindowStreamTarg
   const savedAt = Date.now();
   writeRememberedStreamTarget(machineKey, target);
   writeLastStreamSession({
-    machineKey, machineLabel, hostId: host.id, streamTargetId: target.streamTargetId,
-    appBundleId: target.videoTarget.appBundleId || '', title, savedAt,
+    machineKey,
+    machineLabel,
+    hostId: host.id,
+    streamTargetId: target.streamTargetId,
+    appBundleId: target.videoTarget.appBundleId || '',
+    title,
+    savedAt,
   });
   recordRemoteStreamHistory({
-    hostKey: machineKey, hostLabel: machineLabel, hostId: host.id,
-    targetId: target.streamTargetId, targetTitle: title, updatedAt: savedAt,
-    appBundleId: target.videoTarget.appBundleId, windowTitle: target.videoTarget.title,
-    targetKind: isDesktopDisplayTarget(target) ? 'desktop' : 'app-window',
+    hostKey: machineKey,
+    hostLabel: machineLabel,
+    hostId: host.id,
+    targetId: target.streamTargetId,
+    targetTitle: title,
+    updatedAt: savedAt,
+    appBundleId: target.videoTarget.appBundleId,
+    windowTitle: target.videoTarget.title,
+    targetKind: pickBool(isDesktopDisplayTarget(target), 'desktop', 'app-window'),
   });
 }
 
@@ -254,12 +333,15 @@ export function writeServerUsage(usage: Record<string, ServerUsageRecord>) {
 
 export function computeServerProbabilityScore(host: Host, usage: ServerUsageRecord | undefined, nowMs: number): number {
   const isPinned = Boolean(host.pinned || usage?.pinned);
-  const count = Math.max(0, usage?.count ?? 0);
-  const lastUsedAt = Math.max(usage?.lastUsedAt ?? 0, host.lastConnected || 0);
-  const ageHours = lastUsedAt > 0 ? Math.max(0, (nowMs - lastUsedAt) / (1000 * 60 * 60)) : 720;
-  const frequencyScore = Math.log1p(count) * 40;
-  const recencyScore = lastUsedAt > 0 ? 60 * Math.exp(-ageHours / 72) : 0;
-  return (isPinned ? 1_000_000 : 0) + frequencyScore + recencyScore;
+  const count = Math.max(0, Math.trunc(usage?.count ?? 0));
+  const lastUsedAtMs = Math.max(0, Math.trunc(Math.max(usage?.lastUsedAt ?? 0, host.lastConnected || 0)));
+  return evalConnectionsHome({
+    op: 'server-probability-score',
+    isPinned,
+    count,
+    lastUsedAtMs,
+    nowMs: Math.trunc(nowMs),
+  }).score as number;
 }
 
 export type ConnectionsHomeActiveSession = Pick<
@@ -280,20 +362,23 @@ export type ConnectionsHomeActiveSession = Pick<
   hostId?: string;
 };
 
-
 export function resolveHomeStreamTarget(
   targets: readonly RemoteWindowStreamTargetManifest[],
   successfulApp: RemoteWindowHostAppRecord | null,
   legacySession: LastStreamSessionRecord | null,
-  legacyDefault: () => RemoteWindowStreamTargetManifest | null,
+  legacyDefault: { (): RemoteWindowStreamTargetManifest | null },
 ): RemoteWindowStreamTargetManifest | null {
-  const facts = { hasSuccessfulApp: Boolean(successfulApp), hasLegacySession: Boolean(legacySession), ordinaryEntry: true };
-  const source = decideWorkspaceFact(HOME_STREAM_RECOVERY_SOURCE_TABLE, facts).op;
-  return source === 'successful-app'
-    ? resolveRemoteWindowRestoreApp(targets, successfulApp)
-    : source === 'legacy-session'
-      ? matchSavedStreamSessionTarget(targets, legacySession!)
-      : legacyDefault();
+  const source = evalConnectionsHome({
+    op: 'home-stream-target',
+    hasSuccessfulApp: Boolean(successfulApp),
+    hasLegacySession: Boolean(legacySession),
+  }).source as 'successful-app' | 'legacy-session' | 'legacy-default';
+  const resolvers: Record<typeof source, { (): RemoteWindowStreamTargetManifest | null }> = {
+    'successful-app': function fromSuccessfulApp() { return resolveRemoteWindowRestoreApp(targets, successfulApp); },
+    'legacy-session': function fromLegacySession() { return matchSavedStreamSessionTarget(targets, legacySession!); },
+    'legacy-default': legacyDefault,
+  };
+  return resolvers[source]();
 }
 
 export const pageStyle: CSSProperties = {
@@ -352,22 +437,32 @@ export const CONNECTIONS_SESSION_STATE_META_TABLE: Readonly<
   closed: { label: '已关闭', color: 'var(--zterm-settings-danger)', sortRank: 2 },
 });
 
+function hasSessionStateMeta(state: string): boolean {
+  return Object.prototype.hasOwnProperty.call(CONNECTIONS_SESSION_STATE_META_TABLE, state);
+}
+
 export function getSessionStateColor(state: ConnectionsHomeActiveSession['state']) {
-  return Object.prototype.hasOwnProperty.call(CONNECTIONS_SESSION_STATE_META_TABLE, state)
-    ? CONNECTIONS_SESSION_STATE_META_TABLE[state]!.color
-    : mobileTheme.colors.lightMuted;
+  return pickBool(
+    hasSessionStateMeta(state),
+    CONNECTIONS_SESSION_STATE_META_TABLE[state]?.color ?? mobileTheme.colors.lightMuted,
+    mobileTheme.colors.lightMuted,
+  );
 }
 
 export function getSessionStateLabel(state: ConnectionsHomeActiveSession['state']) {
-  return Object.prototype.hasOwnProperty.call(CONNECTIONS_SESSION_STATE_META_TABLE, state)
-    ? CONNECTIONS_SESSION_STATE_META_TABLE[state]!.label
-    : state;
+  return pickBool(
+    hasSessionStateMeta(state),
+    CONNECTIONS_SESSION_STATE_META_TABLE[state]?.label ?? state,
+    state,
+  );
 }
 
 export function getSessionStateSortRank(state: ConnectionsHomeActiveSession['state']): number {
-  return Object.prototype.hasOwnProperty.call(CONNECTIONS_SESSION_STATE_META_TABLE, state)
-    ? CONNECTIONS_SESSION_STATE_META_TABLE[state]!.sortRank
-    : 2;
+  return pickBool(
+    hasSessionStateMeta(state),
+    CONNECTIONS_SESSION_STATE_META_TABLE[state]?.sortRank ?? 2,
+    2,
+  );
 }
 
 export function buildConnectionsActiveSessionIdentityKey(session: ConnectionsHomeActiveSession): string {
@@ -385,22 +480,19 @@ export interface StreamMachineActivationContext {
   readonly fallbackSelectWhenUnprepared: boolean;
 }
 
-
 export function resolveStreamMachineActivationAction(
   ctx: StreamMachineActivationContext,
 ): StreamMachineActivationAction {
-  const facts = {
-    boundAndReloadRequested: ctx.hasSessionId && ctx.shouldReloadBoundCatalog,
-    boundSessionReady: ctx.hasSessionId,
-    canPrepareUnboundHost: ctx.canPrepareHost,
+  return evalConnectionsHome({
+    op: 'stream-machine-activation',
+    hasSessionId: ctx.hasSessionId,
+    shouldReloadCatalog: ctx.shouldReloadBoundCatalog,
+    canPrepareHost: ctx.canPrepareHost,
     fallbackSelectUnprepared: ctx.fallbackSelectWhenUnprepared,
-    unactionable: true,
-  };
-  return decideWorkspaceFact(STREAM_MACHINE_ACTIVATION_TABLE, facts).op;
+  }).action as StreamMachineActivationAction;
 }
 
 export type StreamCatalogPostLoadLaunchMode = 'open-active-target' | 'resume-saved' | 'auto-enter-default' | 'none';
-
 
 export function resolveStreamCatalogPostLoadLaunchMode(ctx: {
   readonly canConnect: boolean;
@@ -408,25 +500,38 @@ export function resolveStreamCatalogPostLoadLaunchMode(ctx: {
   readonly hasAutoEnter: boolean;
   readonly hasPendingActiveTarget?: boolean;
 }): StreamCatalogPostLoadLaunchMode {
-  const facts = {
+  return evalConnectionsHome({
+    op: 'catalog-post-load-launch',
+    canConnect: ctx.canConnect,
+    hasPendingResume: ctx.hasPendingResume,
+    hasAutoEnter: ctx.hasAutoEnter,
     hasPendingActiveTarget: Boolean(ctx.hasPendingActiveTarget),
-    canResumeSaved: ctx.canConnect && ctx.hasPendingResume,
-    canAutoEnterDefault: ctx.canConnect && ctx.hasAutoEnter,
-    stayInCatalog: true,
-  };
-  return decideWorkspaceFact(STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE, facts).op;
+  }).mode as StreamCatalogPostLoadLaunchMode;
 }
 
-// Active health targetId is the manifest streamTargetId, scoped to its host.
-// A title, remembered app, or encoder window is not an identity substitute.
 export function resolveActiveStreamTarget(
   targets: readonly RemoteWindowStreamTargetManifest[],
   targetId: string | undefined,
 ): RemoteWindowStreamTargetManifest | null {
-  return !targetId?.trim() ? null : (() => {
-    const matches = targets.filter((target) => target.streamTargetId === targetId);
-    return matches.length === 1 ? matches[0]! : null;
-  })();
+  const matchedId = evalConnectionsHome({
+    op: 'active-stream-target',
+    targetIds: mapList(targets, readStreamTargetId),
+    requestedId: targetId ?? '',
+  }).targetId as string | null | undefined;
+  return callBool(
+    Boolean(matchedId),
+    function findTarget() {
+      function isTarget(target: RemoteWindowStreamTargetManifest): boolean {
+        return target.streamTargetId === matchedId;
+      }
+      return findFirstInList(targets, isTarget) ?? null;
+    },
+    function missing() { return null; },
+  );
+}
+
+function isTailscaleCandidate(candidate: NonNullable<Host['relayEndpointCandidates']>[number]): boolean {
+  return candidate.kind === 'tailscale' && Boolean(candidate.host?.trim());
 }
 
 export function getHostEndpoint(
@@ -435,45 +540,42 @@ export function getHostEndpoint(
   activeSession?: ConnectionsHomeActiveSession | null,
 ) {
   const port = host.bridgePort || DEFAULT_BRIDGE_PORT;
-  const bridgeHost = host.bridgeHost.trim();
-  const tailscaleCandidate = host.tailscaleHost?.trim()
-    || (host.relayEndpointCandidates || []).find((c) => c.kind === 'tailscale' && c.host?.trim())?.host?.trim()
-    || '';
-  const publicIpv4Candidate = host.ipv4Host?.trim() && !isPrivateLanIpv4Host(host.ipv4Host)
-    ? host.ipv4Host.trim()
-    : '';
-  const relayHostId = host.daemonHostId?.trim() || host.relayHostId?.trim();
-  const relayCandidate = bridgeHost && isPrivateLanIpv4Host(bridgeHost) && hasRelayRtcCandidate(host)
-    ? (relayHostId ? `Relay · ${relayHostId}` : 'Relay 自动线路')
-    : null;
-  const fallbackHost =
-    bridgeHost || tailscaleCandidate || publicIpv4Candidate || host.daemonHostId?.trim() || host.relayHostId?.trim() || 'server';
-  return activeSession?.state === 'connected' && activeSession.resolvedEndpoint?.trim()
-    ? activeSession.resolvedEndpoint.trim()
-    : healthLoad?.probedHost
-      ? `${healthLoad.probedHost}:${port}`
-      : bridgeHost && isPrivateLanIpv4Host(bridgeHost) && tailscaleCandidate
-        ? `${tailscaleCandidate}:${port}`
-        : bridgeHost && isPrivateLanIpv4Host(bridgeHost) && publicIpv4Candidate
-          ? `${publicIpv4Candidate}:${port}`
-          : bridgeHost && isPrivateLanIpv4Host(bridgeHost) && relayCandidate
-            ? relayCandidate
-            : `${fallbackHost}:${port}`;
+  const tailscaleRelay = findFirstInList(host.relayEndpointCandidates || [], isTailscaleCandidate);
+  const tailscaleHost = host.tailscaleHost?.trim() || tailscaleRelay?.host?.trim() || '';
+  const publicIpv4Host = pickBool(
+    Boolean(host.ipv4Host?.trim() && !isPrivateLanIpv4Host(host.ipv4Host)),
+    host.ipv4Host?.trim() ?? '',
+    '',
+  );
+  const activeConnectedEndpoint = pickBool(
+    activeSession?.state === 'connected',
+    activeSession?.resolvedEndpoint?.trim() ?? '',
+    '',
+  );
+  return evalConnectionsHome({
+    op: 'host-endpoint',
+    port,
+    bridgeHost: host.bridgeHost.trim(),
+    tailscaleHost,
+    publicIpv4Host,
+    relayHostId: host.daemonHostId?.trim() || host.relayHostId?.trim() || '',
+    hasRelayRtcCandidate: hasRelayRtcCandidate(host),
+    activeConnectedEndpoint,
+    probedHost: healthLoad?.probedHost ?? '',
+  }).endpoint as string;
 }
 
 export function getHostBadge(host: Host) {
-  const tagText = (host.tags || []).join(' ').toLowerCase();
-  const endpoint = getHostEndpoint(host);
-  return hasRelayRtcCandidate(host)
-    ? '自动线路'
-    : tagText.includes('tailscale') || isTailscaleHost(endpoint)
-      ? 'Tailscale 线路'
-      : tagText.includes('bridge-server') ? '服务器预设' : '直连';
+  return evalConnectionsHome({
+    op: 'host-badge',
+    hasRelayRtcCandidate: hasRelayRtcCandidate(host),
+    tagsLower: (host.tags || []).join(' ').toLowerCase(),
+    endpoint: getHostEndpoint(host),
+  }).badge as string;
 }
 
 export function getServerMark(label: string) {
-  const trimmed = label.trim();
-  return trimmed ? trimmed.slice(0, 1).toUpperCase() : '>';
+  return evalConnectionsHome({ op: 'server-mark', label }).mark as string;
 }
 
 export function HomeBadge({ children }: { children: string }) {
@@ -512,18 +614,22 @@ export function ServerGlyph({ label, active = false }: { label: string; active?:
         width: '42px',
         height: '42px',
         borderRadius: '8px',
-        backgroundColor: active ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-settings-field)',
-        color: active ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-text)',
+        backgroundColor: pickBool(active, 'var(--zterm-skeu-material-active)', 'var(--zterm-settings-field)'),
+        color: pickBool(active, 'var(--zterm-settings-accent)', 'var(--zterm-settings-text)'),
         display: 'grid',
         placeItems: 'center',
-        fontSize: active ? '17px' : '15px',
+        fontSize: pickBool(active, '17px', '15px'),
         fontWeight: 600,
         flex: '0 0 auto',
       }}
     >
-      {active ? '>_' : getServerMark(label)}
+      {pickBool(active, '>_', getServerMark(label))}
     </span>
   );
 }
 
-export { HOME_STREAM_RECOVERY_SOURCE_TABLE, STREAM_MACHINE_ACTIVATION_TABLE, STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE };
+export {
+  HOME_STREAM_RECOVERY_SOURCE_TABLE,
+  STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE,
+  STREAM_MACHINE_ACTIVATION_TABLE,
+};

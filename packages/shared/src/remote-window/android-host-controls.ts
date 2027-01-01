@@ -1,10 +1,11 @@
 // @policy-table
 /**
- * Pure declarative tables and operators for controlling an Android Host
- * (`platform=android`, `videoTarget.kind === 'android-display'`) across
- * Android and macOS controllers. Zero I/O, zero discrete policy branching.
+ * Pure declarative tables and thin PEP wrappers for controlling a touch-screen host
+ * (`platform=android`, `videoTarget.kind === 'android-display'`), delegating decisions
+ * and gesture event generation to zero-import `v3` WASM op `49`.
  */
 
+import { makeV3Chip } from '../chips/v3-chip-wasm.js';
 import type {
   RemoteWindowAndroidAction,
   RemoteWindowInputEventPayload,
@@ -106,47 +107,8 @@ export const ANDROID_FULLSCREEN_CHROME_MODE_TABLE: readonly AndroidFullscreenChr
   { isAndroidTarget: true, pipActive: false, immersiveFullscreen: false, chromeMode: 'standard-quickbar' },
 ]);
 
-/**
- * Resolves which Android host control chrome should be rendered for the current surface state.
- */
-export function resolveAndroidFullscreenChromeMode(
-  input: {
-    readonly isAndroidTarget: boolean;
-    readonly immersiveFullscreen: boolean;
-    readonly pipActive: boolean;
-  },
-  table: readonly AndroidFullscreenChromeModeRow[] = ANDROID_FULLSCREEN_CHROME_MODE_TABLE,
-): AndroidFullscreenChromeMode {
-  const matched = table.find((row) =>
-    row.isAndroidTarget === input.isAndroidTarget
-    && (row.pipActive === null || row.pipActive === input.pipActive)
-    && (row.immersiveFullscreen === null || row.immersiveFullscreen === input.immersiveFullscreen),
-  );
-  return matched?.chromeMode ?? 'none';
-}
-
-const ANDROID_VIDEO_TARGET_KIND_TABLE: Readonly<Record<string, boolean>> = Object.freeze({
-  'android-display': true,
-});
-
-const ANDROID_COORDINATE_SPACE_TABLE: Readonly<Record<string, boolean>> = Object.freeze({
-  'android-display-px': true,
-});
-
-const ROTATION_SWAP_AXES_TABLE: Readonly<Record<number, boolean>> = Object.freeze({
-  0: false,
-  90: true,
-  180: false,
-  270: true,
-});
-
-const DEFAULT_ANDROID_ASPECT_RATIO = 9 / 16;
 export const DEFAULT_TOUCH_FLOATING_ASPECT_RATIO = 9 / 19.5;
 export const DEFAULT_DESKTOP_FLOATING_ASPECT_RATIO = 16 / 10;
-
-const TOUCH_CAPABILITY_TABLE: Readonly<Record<string, boolean>> = Object.freeze({
-  'android-host': true,
-});
 
 export type TouchStreamLaunchMode = 'floating-window' | 'tab';
 
@@ -176,160 +138,140 @@ export const TOUCH_STREAM_LAUNCH_POLICY_TABLE: readonly TouchStreamLaunchPolicyR
   },
 ]);
 
-function clampUnit(value: number): number {
-  const safe = Number.isFinite(value) ? value : 0;
-  return Math.min(1, Math.max(0, safe));
+const evalTouchHostChip = makeV3Chip<
+  Record<string, unknown>,
+  Record<string, unknown>
+>('touch_host_controls_eval');
+
+function matchChromeRow(
+  input: { readonly isAndroidTarget: boolean; readonly immersiveFullscreen: boolean; readonly pipActive: boolean },
+  acc: AndroidFullscreenChromeMode | null,
+  row: AndroidFullscreenChromeModeRow,
+): AndroidFullscreenChromeMode | null {
+  const hit = row.isAndroidTarget === input.isAndroidTarget
+    && (row.pipActive === null || row.pipActive === input.pipActive)
+    && (row.immersiveFullscreen === null || row.immersiveFullscreen === input.immersiveFullscreen);
+  return acc ?? ((hit && row.chromeMode) || null);
 }
 
-function normalizeStepCount(steps: number | undefined, fallback: number): number {
-  const raw = typeof steps === 'number' && Number.isFinite(steps) ? Math.round(steps) : fallback;
-  return Math.max(1, raw);
+export function resolveAndroidFullscreenChromeMode(
+  input: {
+    readonly isAndroidTarget: boolean;
+    readonly immersiveFullscreen: boolean;
+    readonly pipActive: boolean;
+  },
+  table: readonly AndroidFullscreenChromeModeRow[] = ANDROID_FULLSCREEN_CHROME_MODE_TABLE,
+): AndroidFullscreenChromeMode {
+  const useWasm = table === ANDROID_FULLSCREEN_CHROME_MODE_TABLE;
+  const wasmOut = (useWasm && evalTouchHostChip({
+    op: 'fullscreen-chrome-mode',
+    isMobileTarget: Boolean(input.isAndroidTarget),
+    pipActive: Boolean(input.pipActive),
+    immersiveFullscreen: Boolean(input.immersiveFullscreen),
+  })) as { mode?: AndroidFullscreenChromeMode } | false;
+  function step(acc: AndroidFullscreenChromeMode | null, row: AndroidFullscreenChromeModeRow) {
+    return matchChromeRow(input, acc, row);
+  }
+  return (wasmOut && wasmOut.mode) || table.reduce(step, null) || 'none';
 }
 
-function positiveFinite(value: number | undefined): number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
-}
-
-function toPointerEvent(
-  phase: 'down' | 'move' | 'up',
-  pointerId: number,
-  normalizedX: number,
-  normalizedY: number,
-  viewportWidth: number,
-  viewportHeight: number,
-): RemoteWindowPointerInputEvent {
-  const nx = clampUnit(normalizedX);
-  const ny = clampUnit(normalizedY);
-  const active = phase !== 'up';
-  return {
-    kind: 'pointer',
-    phase,
-    pointerId,
-    button: active ? 'left' : 'none',
-    buttons: active ? 1 : 0,
-    x: nx * viewportWidth,
-    y: ny * viewportHeight,
-    normalizedX: nx,
-    normalizedY: ny,
-  };
-}
-
-/**
- * Returns true when the stream target represents an Android display host.
- */
 export function isAndroidRemoteTarget(
   target: AndroidRemoteTargetCandidate | RemoteWindowStreamTargetManifest | null | undefined,
 ): boolean {
-  const videoKind = target?.videoTarget?.kind ?? '';
-  const coordSpace = target?.capture?.coordinateSpace ?? '';
-  return Boolean(ANDROID_VIDEO_TARGET_KIND_TABLE[videoKind] || ANDROID_COORDINATE_SPACE_TABLE[coordSpace]);
+  return (evalTouchHostChip({
+    op: 'is-target',
+    videoKind: target?.videoTarget?.kind ?? null,
+    coordSpace: target?.capture?.coordinateSpace ?? null,
+  }) as { isTarget: boolean }).isTarget;
 }
 
-/**
- * Returns true when the host capabilities or target manifest denote a touch-screen device.
- */
 export function isTouchScreenHostOrTarget(input: {
   readonly hostCapabilities?: readonly string[] | null;
   readonly target?: AndroidRemoteTargetCandidate | RemoteWindowStreamTargetManifest | null;
 }): boolean {
-  const hasTouchCap = Boolean(
-    input.hostCapabilities?.some((cap) => Boolean(TOUCH_CAPABILITY_TABLE[cap.trim().toLowerCase()])),
-  );
-  return hasTouchCap || isAndroidRemoteTarget(input.target);
+  const out = evalTouchHostChip({
+    op: 'is-touch-host-or-target',
+    hostCapabilities: (input.hostCapabilities && Array.from(input.hostCapabilities)) || [],
+    videoKind: input.target?.videoTarget?.kind ?? null,
+    coordSpace: input.target?.capture?.coordinateSpace ?? null,
+  }) as { isTouch: boolean };
+  return out.isTouch;
 }
 
-/**
- * Resolves declarative launch options for touch-screen vs standard desktop stream targets.
- */
 export function resolveTouchStreamLaunchPolicy(
   isTouchTarget: boolean,
   table: readonly TouchStreamLaunchPolicyRow[] = TOUCH_STREAM_LAUNCH_POLICY_TABLE,
 ): TouchStreamLaunchPolicy {
-  const row = table.find((entry) => entry.isTouchTarget === isTouchTarget) ?? table[table.length - 1]!;
-  return {
-    showFloatingOption: row.showFloatingOption,
-    recommendedLaunchMode: row.recommendedLaunchMode,
-    defaultAspectRatio: row.defaultAspectRatio,
+  const useWasm = table === TOUCH_STREAM_LAUNCH_POLICY_TABLE;
+  const wasmOut = (useWasm && evalTouchHostChip({
+    op: 'launch-policy',
+    isTouchTarget: Boolean(isTouchTarget),
+  })) as TouchStreamLaunchPolicy | false;
+  function pickRow(acc: TouchStreamLaunchPolicyRow | null, row: TouchStreamLaunchPolicyRow) {
+    return acc ?? ((row.isTouchTarget === isTouchTarget && row) || null);
+  }
+  const picked = (!wasmOut && (table.reduce(pickRow, null) ?? table[table.length - 1])) || null;
+  return (wasmOut && wasmOut) || {
+    showFloatingOption: picked!.showFloatingOption,
+    recommendedLaunchMode: picked!.recommendedLaunchMode,
+    defaultAspectRatio: picked!.defaultAspectRatio,
   };
 }
 
-/**
- * Resolves display aspect ratio (`width / height`), swapping axes for 90/270 deg rotations.
- */
 export function resolveAndroidStageAspectRatio(
   target: AndroidRemoteTargetCandidate | RemoteWindowStreamTargetManifest | null | undefined,
 ): number {
-  const srcW = positiveFinite(target?.sourcePixelWidth);
-  const srcH = positiveFinite(target?.sourcePixelHeight);
-  const boundW = positiveFinite(target?.videoTarget?.windowBoundsTopLeftPx?.width);
-  const boundH = positiveFinite(target?.videoTarget?.windowBoundsTopLeftPx?.height);
-  const useSource = srcW > 0 && srcH > 0;
-  const rawW = useSource ? srcW : boundW;
-  const rawH = useSource ? srcH : boundH;
-  const hasDims = rawW > 0 && rawH > 0;
-  const swapAxes = Boolean(ROTATION_SWAP_AXES_TABLE[target?.displayRotationDeg ?? 0]);
-  const width = hasDims ? (swapAxes ? rawH : rawW) : (swapAxes ? 16 : 9);
-  const height = hasDims ? (swapAxes ? rawW : rawH) : (swapAxes ? 9 : 16);
-  return width / height || DEFAULT_ANDROID_ASPECT_RATIO;
+  const out = evalTouchHostChip({
+    op: 'stage-aspect-ratio',
+    sourcePixelWidth: target?.sourcePixelWidth ?? null,
+    sourcePixelHeight: target?.sourcePixelHeight ?? null,
+    boundWidth: target?.videoTarget?.windowBoundsTopLeftPx?.width ?? null,
+    boundHeight: target?.videoTarget?.windowBoundsTopLeftPx?.height ?? null,
+    rotationDeg: target?.displayRotationDeg ?? 0,
+  }) as { aspectRatio: number };
+  return out.aspectRatio;
 }
 
-/**
- * Builds a symmetric two-finger pinch gesture sequence clamped to `[0, 1]`.
- */
+interface WirePointerEvent {
+  readonly phase: 'down' | 'move' | 'up';
+  readonly pointerId: number;
+  readonly button: 'left' | 'none';
+  readonly buttons: number;
+  readonly x: number;
+  readonly y: number;
+  readonly normalizedX: number;
+  readonly normalizedY: number;
+}
+
+function toPointerInputEvent(ev: WirePointerEvent): RemoteWindowPointerInputEvent {
+  return { kind: 'pointer', ...ev };
+}
+
+function evalPointerSequence(
+  op: 'virtual-pinch-events' | 'drag-swipe-events',
+  idKey: 'basePointerId' | 'pointerId',
+  rawId: number | undefined,
+  params: Record<string, unknown>,
+): RemoteWindowPointerInputEvent[] {
+  const out = evalTouchHostChip({
+    ...params,
+    op,
+    steps: params.steps ?? null,
+    [idKey]: rawId ?? null,
+    viewportWidth: params.viewportWidth ?? null,
+    viewportHeight: params.viewportHeight ?? null,
+  }) as { events: WirePointerEvent[] };
+  return Array.from(out.events, toPointerInputEvent);
+}
+
 export function buildVirtualPinchPointerEvents(
   params: VirtualPinchParams,
 ): RemoteWindowPointerInputEvent[] {
-  const steps = normalizeStepCount(params.steps, 6);
-  const baseId = typeof params.basePointerId === 'number' && Number.isFinite(params.basePointerId)
-    ? Math.trunc(params.basePointerId)
-    : 10;
-  const vpW = positiveFinite(params.viewportWidth) || 1;
-  const vpH = positiveFinite(params.viewportHeight) || 1;
-  const cx = clampUnit(params.centerNormX);
-  const cy = clampUnit(params.centerNormY);
-  const startHalf = Math.max(0, Number.isFinite(params.startSpread) ? params.startSpread : 0) / 2;
-  const endHalf = Math.max(0, Number.isFinite(params.endSpread) ? params.endSpread : 0) / 2;
-
-  const events: RemoteWindowPointerInputEvent[] = [];
-  const pushPair = (phase: 'down' | 'move' | 'up', halfSpread: number) => {
-    events.push(toPointerEvent(phase, baseId, cx - halfSpread, cy, vpW, vpH));
-    events.push(toPointerEvent(phase, baseId + 1, cx + halfSpread, cy, vpW, vpH));
-  };
-
-  pushPair('down', startHalf);
-  Array.from({ length: steps }, (_, index) => {
-    const t = (index + 1) / steps;
-    return startHalf + (endHalf - startHalf) * t;
-  }).forEach((halfSpread) => pushPair('move', halfSpread));
-  pushPair('up', endHalf);
-
-  return events;
+  return evalPointerSequence('virtual-pinch-events', 'basePointerId', params.basePointerId, { ...params });
 }
 
-/**
- * Builds a single-finger normalized drag/swipe gesture sequence clamped to `[0, 1]`.
- */
 export function buildDragSwipePointerEvents(
   params: DragSwipeParams,
 ): RemoteWindowPointerInputEvent[] {
-  const steps = normalizeStepCount(params.steps, 6);
-  const pointerId = typeof params.pointerId === 'number' && Number.isFinite(params.pointerId)
-    ? Math.trunc(params.pointerId)
-    : 1;
-  const vpW = positiveFinite(params.viewportWidth) || 1;
-  const vpH = positiveFinite(params.viewportHeight) || 1;
-  const sx = clampUnit(params.startNormX);
-  const sy = clampUnit(params.startNormY);
-  const ex = clampUnit(params.endNormX);
-  const ey = clampUnit(params.endNormY);
-
-  const events: RemoteWindowPointerInputEvent[] = [
-    toPointerEvent('down', pointerId, sx, sy, vpW, vpH),
-  ];
-  Array.from({ length: steps }, (_, index) => (index + 1) / steps).forEach((t) => {
-    events.push(toPointerEvent('move', pointerId, sx + (ex - sx) * t, sy + (ey - sy) * t, vpW, vpH));
-  });
-  events.push(toPointerEvent('up', pointerId, ex, ey, vpW, vpH));
-
-  return events;
+  return evalPointerSequence('drag-swipe-events', 'pointerId', params.pointerId, { ...params });
 }

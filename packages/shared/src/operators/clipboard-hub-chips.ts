@@ -1,5 +1,5 @@
 // @policy-table
-import { evalNetworkWasm } from '../remote-window/zterm-network-wasm.js';
+import { makeV3Chip } from '../chips/v3-chip-wasm.js';
 
 export * from './clipboard-hub-quick-phrases.js';
 
@@ -23,13 +23,19 @@ export interface ClipboardFilterInput {
   readonly entryKind: ClipboardEntryKind;
 }
 
+const evalPreviewRailChip = makeV3Chip<
+  Record<string, unknown>,
+  Record<string, unknown>
+>('preview_rail_eval');
 
 export const CLIPBOARD_FILTER_CHIP = {
   run(facts: ClipboardFilterInput): boolean {
-    return evalNetworkWasm<ClipboardFilterInput, { include: boolean }>(
-      'hub_clipboard_filter',
-      { filterMode: facts.filterMode, entryKind: facts.entryKind },
-    ).include;
+    const out = evalPreviewRailChip({
+      op: 'clipboard-filter',
+      filterMode: facts.filterMode,
+      entryKind: facts.entryKind,
+    }) as { include: boolean };
+    return out.include;
   },
 };
 
@@ -39,19 +45,27 @@ export const CLIPBOARD_FILTER_LABELS: Readonly<Record<ClipboardFilterMode, strin
   'images-only': '仅图片',
 });
 
+function compareByUpdatedAtDesc(a: ClipboardHistoryItem, b: ClipboardHistoryItem): number {
+  return b.updatedAtMs - a.updatedAtMs;
+}
+
 export function filterAndSortClipboardEntries(
   entries: readonly ClipboardHistoryItem[],
   filterMode: ClipboardFilterMode,
 ): readonly ClipboardHistoryItem[] {
-  return entries
-    .filter((entry) =>
-      CLIPBOARD_FILTER_CHIP.run({
-        filterMode,
-        entryKind: entry.kind,
-      }),
-    )
-    .slice()
-    .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+  function pushIncluded(acc: ClipboardHistoryItem[], entry: ClipboardHistoryItem): ClipboardHistoryItem[] {
+    CLIPBOARD_FILTER_CHIP.run({ filterMode, entryKind: entry.kind }) && acc.push(entry);
+    return acc;
+  }
+  return entries.reduce(pushIncluded, []).sort(compareByUpdatedAtDesc);
+}
+
+function isSameClipboardPayload(existing: ClipboardHistoryItem, incoming: ClipboardHistoryItem): boolean {
+  const byKind: Readonly<Record<ClipboardEntryKind, boolean>> = {
+    text: existing.text === incoming.text,
+    image: existing.imagePngBase64 === incoming.imagePngBase64,
+  };
+  return existing.kind === incoming.kind && byKind[incoming.kind];
 }
 
 export function upsertClipboardHistoryEntry(
@@ -59,26 +73,12 @@ export function upsertClipboardHistoryEntry(
   incoming: ClipboardHistoryItem,
   maxItems = 100,
 ): readonly ClipboardHistoryItem[] {
-  const deduped = entries.filter((existing) => (
-    existing.entryId === incoming.entryId
-      ? false
-      : existing.kind !== incoming.kind
-        ? true
-        : incoming.kind === 'text'
-          ? existing.text !== incoming.text
-          : existing.imagePngBase64 !== incoming.imagePngBase64
-  ));
-  return [incoming, ...deduped].slice(0, maxItems);
-}
-
-function hashClipboardRaw(kind: ClipboardEntryKind, raw: string): string {
-  const prime = 0x100000001b3n;
-  // Clipboard peers hash UTF-16 code units, including both halves of surrogate pairs.
-  const hash = raw.split('').reduce(
-    (acc, ch) => BigInt.asUintN(64, (acc ^ BigInt(ch.charCodeAt(0))) * prime),
-    0xcbf29ce484222325n,
-  );
-  return kind + ':' + String(raw.length) + ':' + hash.toString(16);
+  function pushUnique(acc: ClipboardHistoryItem[], existing: ClipboardHistoryItem): ClipboardHistoryItem[] {
+    const drop = existing.entryId === incoming.entryId || isSameClipboardPayload(existing, incoming);
+    (!drop) && acc.push(existing);
+    return acc;
+  }
+  return [incoming, ...entries.reduce(pushUnique, [])].slice(0, maxItems);
 }
 
 export function computeClipboardContentHash(
@@ -86,12 +86,16 @@ export function computeClipboardContentHash(
   text?: string,
   imagePngBase64?: string,
 ): string {
-  const raw = kind === 'text' ? (text ?? '') : (imagePngBase64 ?? '');
-  return raw ? hashClipboardRaw(kind, raw) : '';
+  const out = evalPreviewRailChip({
+    op: 'clipboard-hash',
+    entryKind: kind,
+    text: text ?? '',
+    imagePngBase64: imagePngBase64 ?? '',
+  }) as { hash: string };
+  return out.hash;
 }
 
 export type ClipboardSyncLoopAction = 'ignore-empty' | 'ignore-hub-echo' | 'ignore-duplicate' | 'publish-to-hub';
-
 
 export interface ClipboardIdempotentSyncInput {
   readonly contentHash: string;
@@ -99,21 +103,14 @@ export interface ClipboardIdempotentSyncInput {
   readonly lastSyncedHash?: string | null;
 }
 
-
 export const CLIPBOARD_IDEMPOTENT_SYNC_CHIP = {
   run(input: ClipboardIdempotentSyncInput): ClipboardSyncLoopAction {
-    return evalNetworkWasm<
-      {
-        contentHash: string;
-        lastAppliedFromHubHash: string | null;
-        lastSyncedHash: string | null;
-      },
-      { action: ClipboardSyncLoopAction }
-    >('hub_clipboard_idempotent_sync', {
-      contentHash: input.contentHash,
+    return (evalPreviewRailChip({
+      ...input,
+      op: 'clipboard-idempotent-sync',
       lastAppliedFromHubHash: input.lastAppliedFromHubHash ?? null,
       lastSyncedHash: input.lastSyncedHash ?? null,
-    }).action;
+    }) as { action: ClipboardSyncLoopAction }).action;
   },
 };
 

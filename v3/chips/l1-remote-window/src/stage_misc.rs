@@ -236,6 +236,9 @@ pub fn compute_display_pixels(screen_w: f64, screen_h: f64, device_pixel_ratio: 
     mux::gate_opt(valid, (raw_w.round() as u32, raw_h.round() as u32))
 }
 
+pub const VIRTUAL_DISPLAY_SIZE_RANGE_ERROR: &str = "虚拟扩展屏宽高必须为偶数且范围为 320–4096";
+pub const VIRTUAL_DISPLAY_SIZE_AREA_ERROR: &str = "虚拟扩展屏面积不能超过 8388608 像素";
+
 pub fn validate_virtual_display_dimensions(
     policy: &StageMiscPolicy<'_>,
     width: f64,
@@ -245,6 +248,7 @@ pub fn validate_virtual_display_dimensions(
     let both_int = logic::and(width.fract() == 0.0, height.fract() == 0.0);
     let w_u = width as u64;
     let h_u = height as u64;
+    let both_even = logic::and(cmp::eq(w_u % 2, 0), cmp::eq(h_u % 2, 0));
     let min_ok = logic::and(
         cmp::ge(w_u, u64::from(policy.min_virtual_dim)),
         cmp::ge(h_u, u64::from(policy.min_virtual_dim)),
@@ -254,18 +258,11 @@ pub fn validate_virtual_display_dimensions(
         cmp::le(h_u, u64::from(policy.max_virtual_dim)),
     );
     let area_ok = cmp::le(w_u.saturating_mul(h_u), policy.max_virtual_area);
+    let dim_ok = logic::and3(both_finite, both_int, logic::and3(both_even, min_ok, max_ok));
     let err = mux::mux2(
-        logic::not(both_finite),
-        "dimensions must be finite integers",
-        mux::mux2(
-            logic::not(both_int),
-            "dimensions must be integers",
-            mux::mux2(
-                logic::not(logic::and(min_ok, max_ok)),
-                "dimensions out of supported range",
-                mux::mux2(logic::not(area_ok), "pixel area exceeds limit", ""),
-            ),
-        ),
+        logic::not(dim_ok),
+        VIRTUAL_DISPLAY_SIZE_RANGE_ERROR,
+        mux::mux2(logic::not(area_ok), VIRTUAL_DISPLAY_SIZE_AREA_ERROR, ""),
     );
     mux::gate_opt(logic::not(err.is_empty()), err)
 }
@@ -324,7 +321,11 @@ mod tests {
         assert_eq!(normalize_gamepad_axis(Some(-1.0), true, 0.08), 32_767);
         assert_eq!(normalize_gamepad_axis(Some(1.0), true, 0.08), -32_768);
         assert!(validate_virtual_display_dimensions(p, 600.0, 800.0).is_none());
-        assert!(validate_virtual_display_dimensions(p, 100.0, 800.0).is_some());
+        assert!(validate_virtual_display_dimensions(p, 1920.0, 1080.0).is_none());
+        assert!(validate_virtual_display_dimensions(p, 3840.0, 2160.0).is_none());
+        assert!(validate_virtual_display_dimensions(p, 100.0, 800.0).unwrap().contains("320–4096"));
+        assert!(validate_virtual_display_dimensions(p, 333.0, 800.0).unwrap().contains("320–4096"));
+        assert!(validate_virtual_display_dimensions(p, 4096.0, 2050.0).unwrap().contains("8388608"));
     }
 
     #[test]

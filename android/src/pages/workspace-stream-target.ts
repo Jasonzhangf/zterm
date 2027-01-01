@@ -1,9 +1,4 @@
-import { APPLICATION_BINDINGS } from './workspace-stream-target.tables.generated';
 // @policy-table
-import { resolveVirtualDisplayMaxLongEdge } from '../lib/harmony-continuation-policy';
-import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
-/// <reference path="../../../packages/shared/src/workspace/workspace-core-wasm.d.ts" />
-import { workspaceDisplaySize } from 'virtual:zterm-workspace-core';
 import {
   canonicalAppIdentityMatches,
   isDesktopDisplayTarget,
@@ -11,35 +6,103 @@ import {
   resolveCanonicalAppTarget,
   resolveRemoteWindowImeLiftPlan,
 } from '@zterm/shared';
+import { makeV3Chip } from '@zterm/shared/chips/v3-chip-wasm';
+import { findFirstInList, mapList } from '../components/terminal/remote-window-overlay-geometry';
+import { resolveVirtualDisplayMaxLongEdge } from '../lib/harmony-continuation-policy';
 import type { AndroidWorkspaceState, RemoteWindowStreamTargetManifest } from '../lib/types';
+import { APPLICATION_BINDINGS } from './workspace-stream-target.tables.generated';
+
+const evalStreamTarget = makeV3Chip<Record<string, unknown>, Record<string, unknown>>(
+  'workspace_stream_target_eval',
+);
+
+function pickBool<T>(flag: boolean, whenTrue: T, whenFalse: T): T {
+  const table: Record<'true' | 'false', T> = { true: whenTrue, false: whenFalse };
+  return table[String(flag) as 'true' | 'false'];
+}
+
+function callBool<T>(flag: boolean, whenTrue: { (): T }, whenFalse: { (): T }): T {
+  return pickBool(flag, whenTrue, whenFalse)();
+}
+
+function filterList<T>(items: readonly T[], predicate: { (item: T): boolean }): T[] {
+  const out: T[] = [];
+  function step(index: number): T[] {
+    return callBool(
+      index >= items.length,
+      function done() { return out; },
+      function next() {
+        const item = items[index]!;
+        callBool(
+          predicate(item),
+          function keep() { out.push(item); },
+          function skip() {},
+        );
+        return step(index + 1);
+      },
+    );
+  }
+  return step(0);
+}
 
 type AppRef = SavedApplication & { targetRef: string };
 
 export function sameApplication(saved: AppRef, current: AppRef): boolean | undefined {
-  const sb = saved.appBundleId?.trim().toLowerCase();
-  const cb = current.appBundleId?.trim().toLowerCase();
-  return sb && cb && sb !== 'unknown-app' && cb !== 'unknown-app' && sb !== cb
-    ? false
-    : canonicalAppIdentityMatches(saved, current);
+  const res = evalStreamTarget({
+    op: 'same-application',
+    savedBundleId: saved.appBundleId ?? '',
+    currentBundleId: current.appBundleId ?? '',
+    savedOwner: saved.ownerName ?? '',
+    currentOwner: current.ownerName ?? '',
+    savedTitle: saved.title ?? '',
+    currentTitle: current.title ?? '',
+  });
+  return callBool(
+    res.same === false,
+    function mismatch() { return false; },
+    function checkCanonical() { return canonicalAppIdentityMatches(saved, current); },
+  );
 }
 
 export function releaseRecycledWindow(layout: AndroidWorkspaceState, selected: AppRef & { connectionRef: string }) {
-  // Keep the application slot, but retire a locator now assigned to another app.
-  const panes = layout.panes.map(pane => {
-    const active = pane.tabs.find(tab => tab.id === pane.activeTabId);
+  function updatePane(pane: AndroidWorkspaceState['panes'][number]): AndroidWorkspaceState['panes'][number] {
+    function isActiveTab(tab: AndroidWorkspaceState['panes'][number]['tabs'][number]): boolean {
+      return tab.id === pane.activeTabId;
+    }
+    const active = findFirstInList(pane.tabs, isActiveTab);
     const saved = active?.content;
-    return active && saved && saved.kind !== 'tui' && saved.connectionRef === selected.connectionRef
-      && saved.targetRef === selected.targetRef && sameApplication(saved, selected) === false
-      ? {
-        ...pane,
-        tabs: pane.tabs.map(tab => tab !== active ? tab : {
-          ...tab,
-          content: { ...saved, targetRef: 'app-binding:' + tab.id },
-        }),
-      }
-      : pane;
-  });
-  return { ...layout, panes };
+    return callBool(
+      Boolean(active && saved && saved.kind !== 'tui'),
+      function checkRelease() {
+        const nonTui = saved as Exclude<NonNullable<typeof saved>, { kind: 'tui' }>;
+        const releaseKey = evalStreamTarget({
+          op: 'release-recycled-window',
+          savedConnectionRef: nonTui.connectionRef,
+          selectedConnectionRef: selected.connectionRef,
+          savedTargetRef: nonTui.targetRef,
+          selectedTargetRef: selected.targetRef,
+          tabId: active!.id,
+          sameApp: sameApplication(nonTui, selected) ?? null,
+        }).releaseKey as string | null | undefined;
+        return callBool(
+          Boolean(releaseKey),
+          function release() {
+            function rewriteTab(tab: AndroidWorkspaceState['panes'][number]['tabs'][number]) {
+              return pickBool(
+                tab !== active,
+                tab,
+                { ...tab, content: { ...nonTui, targetRef: releaseKey! } },
+              );
+            }
+            return { ...pane, tabs: mapList(pane.tabs, rewriteTab) };
+          },
+          function keep() { return pane; },
+        );
+      },
+      function keep() { return pane; },
+    );
+  }
+  return { ...layout, panes: mapList(layout.panes, updatePane) };
 }
 
 export type WorkspaceStreamTargetKind = 'stream' | 'host-browser';
@@ -91,6 +154,8 @@ export type SavedApplication = {
   adaptedAppTitle?: string;
 };
 
+const VIRTUAL_DISPLAY_ID_REGEX = new RegExp('^app-window:0:display:virtual:([1-9]\\d{2,3})x([1-9]\\d{2,3})$');
+const DESKTOP_REF_REGEX = new RegExp('^(?:app-window:0:display:|display:)');
 
 function resolveVirtualDisplayStreamTarget(
   targets: readonly RemoteWindowStreamTargetManifest[],
@@ -99,43 +164,80 @@ function resolveVirtualDisplayStreamTarget(
   saved?: SavedApplication,
   reserved: ReadonlySet<string> = new Set(),
 ): RemoteWindowStreamTargetManifest | null {
-  const size = /^app-window:0:display:virtual:([1-9]\d{2,3})x([1-9]\d{2,3})$/.exec(streamTargetId);
-  const templates = targets.filter(isWorkspaceVirtualDisplayTarget);
-  const template = size && templates.length === 1 ? templates[0]! : null;
-  const adaptedApp = template && saved?.adaptedAppRef
-    ? resolveWorkspaceStreamTarget(
-      targets,
-      saved.adaptedAppRef,
-      kind,
-      {
-        appBundleId: saved.adaptedAppBundleId,
-        ownerName: saved.adaptedAppOwnerName,
-        title: saved.adaptedAppTitle,
-      },
-      reserved,
-    )
-    : null;
-  const requestedSize = size ? { width: Number(size[1]), height: Number(size[2]) } : null;
-  const resized = template && requestedSize && !saved?.adaptedAppRef && kind === 'stream'
-    ? resolveWorkspaceVirtualDisplaySize(template, requestedSize)
-    : null;
-  return !template || !requestedSize
-    ? null
-    : saved?.adaptedAppRef
-      ? (adaptedApp ? resolveWorkspaceVirtualDisplaySize(template, requestedSize, adaptedApp) : null)
-      : resized && template.streamTargetId === streamTargetId
-        ? template
-        : resized;
+  const size = VIRTUAL_DISPLAY_ID_REGEX.exec(streamTargetId);
+  const templates = filterList(targets, isWorkspaceVirtualDisplayTarget);
+  const template = pickBool(Boolean(size && templates.length === 1), templates[0]!, null);
+  const adaptedApp = callBool(
+    Boolean(template && saved?.adaptedAppRef),
+    function resolveAdapted() {
+      return resolveWorkspaceStreamTarget(
+        targets,
+        saved!.adaptedAppRef!,
+        kind,
+        {
+          appBundleId: saved!.adaptedAppBundleId,
+          ownerName: saved!.adaptedAppOwnerName,
+          title: saved!.adaptedAppTitle,
+        },
+        reserved,
+      );
+    },
+    function noAdapted() { return null; },
+  );
+  const requestedSize = callBool(
+    Boolean(size),
+    function parseSize() { return { width: Number(size![1]), height: Number(size![2]) }; },
+    function noSize() { return null; },
+  );
+  const resized = callBool(
+    Boolean(template && requestedSize && !saved?.adaptedAppRef && kind === 'stream'),
+    function resize() { return resolveWorkspaceVirtualDisplaySize(template!, requestedSize!); },
+    function noResize() { return null; },
+  );
+  return callBool(
+    Boolean(template && requestedSize),
+    function resolved() {
+      return callBool(
+        Boolean(saved?.adaptedAppRef),
+        function withAdapted() {
+          return callBool(
+            Boolean(adaptedApp),
+            function buildAdapted() { return resolveWorkspaceVirtualDisplaySize(template!, requestedSize!, adaptedApp); },
+            function missAdapted() { return null; },
+          );
+        },
+        function plain() {
+          return pickBool(
+            Boolean(resized && template!.streamTargetId === streamTargetId),
+            template,
+            resized,
+          );
+        },
+      );
+    },
+    function missing() { return null; },
+  );
+}
+
+function isPlainDesktopTarget(target: RemoteWindowStreamTargetManifest): boolean {
+  return isDesktopDisplayTarget(target) && !isWorkspaceVirtualDisplayTarget(target);
 }
 
 function resolveDesktopStreamCandidate(
   eligible: readonly RemoteWindowStreamTargetManifest[],
   streamTargetId: string,
 ): RemoteWindowStreamTargetManifest | null {
-  const desktops = eligible.filter((t) => isDesktopDisplayTarget(t) && !isWorkspaceVirtualDisplayTarget(t));
+  const desktops = filterList(eligible, isPlainDesktopTarget);
   const suffix = streamTargetId.replace(/^app-window:0:/, '');
-  const bySuffix = desktops.filter((t) => t.videoTarget.windowId === suffix || t.streamTargetId.endsWith(suffix));
-  return bySuffix.length === 1 ? bySuffix[0]! : (desktops.length === 1 ? desktops[0]! : null);
+  function matchesSuffix(target: RemoteWindowStreamTargetManifest): boolean {
+    return target.videoTarget.windowId === suffix || target.streamTargetId.endsWith(suffix);
+  }
+  const bySuffix = filterList(desktops, matchesSuffix);
+  return pickBool(
+    bySuffix.length === 1,
+    bySuffix[0]!,
+    pickBool(desktops.length === 1, desktops[0]!, null),
+  );
 }
 
 function resolveStandardStreamTarget(
@@ -145,38 +247,47 @@ function resolveStandardStreamTarget(
   saved?: SavedApplication,
   reserved: ReadonlySet<string> = new Set(),
 ): RemoteWindowStreamTargetManifest | null {
-  const eligible = targets.filter(target => kind !== 'host-browser' || isRemoteWindowBrowserTarget(target));
-  const isDesktopRef = /^(?:app-window:0:display:|display:)/.test(streamTargetId);
-  const identity = (t: RemoteWindowStreamTargetManifest) =>
-    sameApplication({ ...saved, targetRef: streamTargetId }, { ...t.videoTarget, targetRef: t.streamTargetId });
-  const exact = eligible.filter(t => t.streamTargetId === streamTargetId && identity(t) !== false);
-  const desktopMatch = exact.length === 0 && isDesktopRef && kind === 'stream'
-    ? resolveDesktopStreamCandidate(eligible, streamTargetId)
-    : null;
+  function isEligible(target: RemoteWindowStreamTargetManifest): boolean {
+    return kind !== 'host-browser' || isRemoteWindowBrowserTarget(target);
+  }
+  const eligible = filterList(targets, isEligible);
+  const isDesktopRef = DESKTOP_REF_REGEX.test(streamTargetId);
+  function isExactMatch(target: RemoteWindowStreamTargetManifest): boolean {
+    const same = sameApplication({ ...saved, targetRef: streamTargetId }, { ...target.videoTarget, targetRef: target.streamTargetId });
+    return target.streamTargetId === streamTargetId && same !== false;
+  }
+  const exact = filterList(eligible, isExactMatch);
+  const desktopMatch = callBool(
+    exact.length === 0 && isDesktopRef && kind === 'stream',
+    function findDesktop() { return resolveDesktopStreamCandidate(eligible, streamTargetId); },
+    function noDesktop() { return null; },
+  );
   const exactOffScreen = exact.length === 1 && exact[0]!.videoTarget.isOnScreen === false;
-  // The host lists windows front-to-back. Keep distinct live siblings reserved
-  // for their own slots. Never substitute a desktop, composite or another host.
+  const fallbackBundleId = pickBool(exact.length === 1, exact[0]?.videoTarget.appBundleId, undefined);
+  const fallbackOwnerName = pickBool(exact.length === 1, exact[0]?.videoTarget.ownerName, undefined);
   const canonicalCandidate = desktopMatch ?? resolveCanonicalAppTarget({
     saved: {
       targetRef: streamTargetId,
-      appBundleId: saved?.appBundleId || (exact.length === 1 ? exact[0]!.videoTarget.appBundleId : undefined),
-      ownerName: saved?.ownerName || (exact.length === 1 ? exact[0]!.videoTarget.ownerName : undefined),
+      appBundleId: saved?.appBundleId || fallbackBundleId,
+      ownerName: saved?.ownerName || fallbackOwnerName,
       title: saved?.title,
     },
     targets: eligible,
     reserved,
   });
   const available = canonicalCandidate !== null && (!exactOffScreen || canonicalCandidate.videoTarget.isOnScreen === true);
-  const rule = decideWorkspaceExact(APPLICATION_BINDINGS, {
-    exact: Math.min(exact.length, 2),
+  const action = evalStreamTarget({
+    op: 'resolve-target',
+    exactCount: Math.min(exact.length, 2),
     exactOffScreen,
-    available,
-  });
-  return rule.action === 'keep'
-    ? exact[0]!
-    : rule.action === 'rebind'
-      ? canonicalCandidate
-      : null;
+    canonicalAvailable: available,
+  }).action as 'keep' | 'rebind' | 'missing';
+  const byAction: Record<'keep' | 'rebind' | 'missing', RemoteWindowStreamTargetManifest | null> = {
+    keep: exact[0] ?? null,
+    rebind: canonicalCandidate,
+    missing: null,
+  };
+  return byAction[action];
 }
 
 export function resolveWorkspaceStreamTarget(
@@ -186,51 +297,75 @@ export function resolveWorkspaceStreamTarget(
   saved?: SavedApplication,
   reserved: ReadonlySet<string> = new Set(),
 ): RemoteWindowStreamTargetManifest | null {
-  return streamTargetId.startsWith('app-window:0:' + VIRTUAL_DISPLAY_TARGET_PREFIX)
-    ? resolveVirtualDisplayStreamTarget(targets, streamTargetId, kind, saved, reserved)
-    : resolveStandardStreamTarget(targets, streamTargetId, kind, saved, reserved);
+  return callBool(
+    streamTargetId.startsWith('app-window:0:' + VIRTUAL_DISPLAY_TARGET_PREFIX),
+    function virtualTarget() { return resolveVirtualDisplayStreamTarget(targets, streamTargetId, kind, saved, reserved); },
+    function standardTarget() { return resolveStandardStreamTarget(targets, streamTargetId, kind, saved, reserved); },
+  );
 }
 
-const DISPLAY_SIZE_MESSAGES = [
-  null,
-  '虚拟扩展屏宽高必须为偶数且范围为 320–4096',
-  '虚拟扩展屏面积不能超过 8388608 像素',
-  '虚拟扩展屏分辨率规则冲突或缺失',
-] as const;
+function isValidU32Dimension(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff;
+}
 
 export function validateWorkspaceVirtualDisplaySize(size: { width: number; height: number }): string | null {
-  return DISPLAY_SIZE_MESSAGES[workspaceDisplaySize(size.width, size.height)];
+  const width = pickBool(isValidU32Dimension(size.width), size.width, 0);
+  const height = pickBool(isValidU32Dimension(size.height), size.height, 0);
+  const err = evalStreamTarget({
+    op: 'validate-virtual-display-size',
+    width,
+    height,
+  }).error;
+  return (err as string | null | undefined) ?? null;
 }
 
 function measureBestDomViewport(): { width: number; height: number } | null {
-  const candidates = typeof document === 'undefined'
-    ? []
-    : Array.from(document.querySelectorAll<HTMLElement>(
-      '[data-testid="workspace-stream-pane"], [data-pane-active] .workspace-pane:not([data-preview]), .workspace-pane:not([data-preview]), [data-testid="remote-window-stage"]',
-    ));
-  const best = candidates
-    .map((candidate) => {
-      const width = candidate.clientWidth;
-      const height = candidate.clientHeight;
-      return { width, height, area: width * height };
-    })
-    .filter((candidate) => candidate.width > 100 && candidate.height > 100)
-    .reduce<{ width: number; height: number; area: number } | null>(
-      (acc, candidate) => (!acc || candidate.area > acc.area ? candidate : acc),
-      null,
+  const candidates = callBool(
+    typeof document === 'undefined',
+    function noDoc() { return [] as HTMLElement[]; },
+    function readDoc() {
+      return Array.from(document.querySelectorAll<HTMLElement>(
+        '[data-testid="workspace-stream-pane"], [data-pane-active] .workspace-pane:not([data-preview]), .workspace-pane:not([data-preview]), [data-testid="remote-window-stage"]',
+      ));
+    },
+  );
+  function pickBest(index: number, acc: { width: number; height: number; area: number } | null): { width: number; height: number } | null {
+    return callBool(
+      index >= candidates.length,
+      function done() {
+        return callBool(
+          Boolean(acc),
+          function some() { return { width: acc!.width, height: acc!.height }; },
+          function none() { return null; },
+        );
+      },
+      function check() {
+        const el = candidates[index]!;
+        const width = el.clientWidth;
+        const height = el.clientHeight;
+        const area = width * height;
+        const valid = width > 100 && height > 100 && (!acc || area > acc.area);
+        const nextAcc = pickBool(valid, { width, height, area }, acc);
+        return pickBest(index + 1, nextAcc);
+      },
     );
-  return best ? { width: best.width, height: best.height } : null;
+  }
+  return pickBest(0, null);
 }
 
 function measureWindowFallbackViewport(): { width: number; height: number } {
   const hasWindow = typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0;
-  const isPortraitPhone = hasWindow && window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
-  return hasWindow
-    ? {
-      width: window.innerWidth,
-      height: isPortraitPhone ? Math.max(320, Math.round(window.innerHeight * 0.67)) : window.innerHeight,
-    }
-    : { width: 412, height: 614 };
+  return callBool(
+    hasWindow,
+    function fromWindow() {
+      const isPortraitPhone = window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
+      return {
+        width: window.innerWidth,
+        height: pickBool(isPortraitPhone, Math.max(320, Math.round(window.innerHeight * 0.67)), window.innerHeight),
+      };
+    },
+    function fallback() { return { width: 412, height: 614 }; },
+  );
 }
 
 export interface OverlayImeInsetState {
@@ -250,8 +385,7 @@ function readVisualViewportKeyboardInsetPx(): number {
   const hasWindow = typeof window !== 'undefined';
   const vvHeight = Number(hasWindow && window.visualViewport && window.visualViewport.height) || 0;
   const winHeight = Number(hasWindow && window.innerHeight) || 0;
-  const delta = Math.round(winHeight - vvHeight) * Number(vvHeight > 0 && winHeight > 0);
-  return delta * Number(delta >= 120);
+  return Math.max(0, Math.round(winHeight - vvHeight) * Number(vvHeight > 0 && winHeight > 0));
 }
 
 export function resolveActiveSoftKeyboardInsetPx(overlayIme?: OverlayImeInsetState): number {
@@ -272,9 +406,14 @@ export function resolveActiveSoftKeyboardInsetPx(overlayIme?: OverlayImeInsetSta
     widthFit: false,
     fullscreenTargetLocked: false,
   });
-  const harmonyInset = readWindowHarmonyKeyboardInsetPx();
-  const vvDelta = readVisualViewportKeyboardInsetPx();
-  return Math.max(plan.effectiveKeyboardOcclusionPx, harmonyInset, vvDelta);
+  return evalStreamTarget({
+    op: 'active-soft-keyboard-inset',
+    keyboardOcclusionPx: Math.round(plan.effectiveKeyboardOcclusionPx),
+    bottomInsetPx: Math.round(overlayIme?.bottomInsetPx ?? 0),
+    bottomChromeInsetPx: Math.round(overlayIme?.bottomChromeInsetPx ?? 0),
+    platformKeyboardInsetPx: readWindowHarmonyKeyboardInsetPx(),
+    visualViewportDeltaPx: readVisualViewportKeyboardInsetPx(),
+  }).insetPx as number;
 }
 
 export function isMobileSoftKeyboardActive(overlayIme?: OverlayImeInsetState): boolean {
@@ -285,9 +424,11 @@ export function measureStreamContainerViewport(
   el?: HTMLElement | null,
   options?: { keyboardInsetPx?: number },
 ): { width: number; height: number } {
-  const base = el && el.clientWidth > 100 && el.clientHeight > 100
-    ? { width: el.clientWidth, height: el.clientHeight }
-    : (measureBestDomViewport() ?? measureWindowFallbackViewport());
+  const base = callBool(
+    Boolean(el && el.clientWidth > 100 && el.clientHeight > 100),
+    function fromEl() { return { width: el!.clientWidth, height: el!.clientHeight }; },
+    function fromFallback() { return measureBestDomViewport() ?? measureWindowFallbackViewport(); },
+  );
   const keyboardInsetPx = Math.max(0, Math.round(options?.keyboardInsetPx ?? 0));
   const hasWindow = typeof window !== 'undefined';
   const profileHeightRaw = Number(
@@ -297,8 +438,8 @@ export function measureStreamContainerViewport(
   const winHeight = Number(hasWindow && window.innerHeight > 0 && window.innerHeight) || 0;
   const maxHeight = Math.max(winHeight, profileHeight);
   const addedHeight = base.height + keyboardInsetPx;
-  const restoredHeight = [addedHeight, Math.min(maxHeight, addedHeight)][Number(maxHeight > 0)];
-  return { width: base.width, height: [base.height, restoredHeight][Number(keyboardInsetPx > 0)] };
+  const restoredHeight = pickBool(maxHeight > 0, Math.min(maxHeight, addedHeight), addedHeight);
+  return { width: base.width, height: pickBool(keyboardInsetPx > 0, restoredHeight, base.height) };
 }
 
 export function computeAdaptiveVirtualDisplaySize(
@@ -306,20 +447,22 @@ export function computeAdaptiveVirtualDisplaySize(
   containerHeight: number,
   deviceType?: string,
 ): { width: number; height: number } {
-  const safeW = Number.isFinite(containerWidth) && containerWidth > 0 ? containerWidth : 412;
-  const safeH = Number.isFinite(containerHeight) && containerHeight > 0 ? containerHeight : 915;
-  const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
-    ? Math.min(2, Math.max(1, window.devicePixelRatio))
-    : 1;
-  const rawW = Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round(safeW * dpr));
-  const rawH = Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round(safeH * dpr));
+  const safeW = pickBool(Number.isFinite(containerWidth) && containerWidth > 0, containerWidth, 412);
+  const safeH = pickBool(Number.isFinite(containerHeight) && containerHeight > 0, containerHeight, 915);
+  const dpr = callBool(
+    typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio),
+    function readDpr() { return window.devicePixelRatio; },
+    function unitDpr() { return 1; },
+  );
   const maxLong = resolveVirtualDisplayMaxLongEdge(safeW, safeH, deviceType);
-  const minLong = 360;
-  const longSide = Math.max(rawW, rawH);
-  const scale = longSide > maxLong ? maxLong / longSide : (longSide < minLong ? minLong / longSide : 1);
-  const scaledW = Math.min(maxLong, Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round(rawW * scale)));
-  const scaledH = Math.min(maxLong, Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round(rawH * scale)));
-  return { width: scaledW & ~1, height: scaledH & ~1 };
+  const res = evalStreamTarget({
+    op: 'compute-adaptive-virtual-display-size',
+    containerWidth: safeW,
+    containerHeight: safeH,
+    devicePixelRatio: dpr,
+    maxLongEdge: maxLong,
+  });
+  return { width: res.width as number, height: res.height as number };
 }
 
 export function computePhoneVirtualDisplaySize(
@@ -334,31 +477,53 @@ export function resolveWorkspaceVirtualDisplaySize(
   size: { width: number; height: number },
   adaptedAppTarget?: RemoteWindowStreamTargetManifest | null,
 ): RemoteWindowStreamTargetManifest | null {
-  return !isWorkspaceVirtualDisplayTarget(target) || validateWorkspaceVirtualDisplaySize(size) ? null : (() => {
-    const { width, height } = size;
-    const windowId = `${VIRTUAL_DISPLAY_TARGET_PREFIX}${width}x${height}`;
-    const bounds = { ...target.videoTarget.windowBoundsTopLeftPx, width, height };
-    const resolvedApp = adaptedAppTarget
+  const resolvedApp = pickBool(
+    Boolean(
+      adaptedAppTarget
       && adaptedAppTarget.videoTarget.kind === 'app-window'
-      && (adaptedAppTarget.videoTarget.pid > 0 || adaptedAppTarget.videoTarget.windowId === 'browser:auto')
-      ? adaptedAppTarget
-      : undefined;
-    return {
-      ...target,
-      capture: { ...target.capture, displayBoundsTopLeftPx: bounds },
-      streamTargetId: `app-window:0:${windowId}`,
-      videoTarget: {
-        ...target.videoTarget,
-        windowId,
-        title: resolvedApp
-          ? `${VIRTUAL_DISPLAY_TARGET_TITLE} · ${resolvedApp.videoTarget.ownerName || resolvedApp.videoTarget.title}`
-          : VIRTUAL_DISPLAY_TARGET_TITLE,
-        windowBoundsTopLeftPx: bounds,
-        cropRectTopLeftPx: { x: 0, y: 0, width, height },
-      },
-      ...(resolvedApp ? { adaptedAppTarget: resolvedApp } : { adaptedAppTarget: undefined }),
-    };
-  })();
+      && (adaptedAppTarget.videoTarget.pid > 0 || adaptedAppTarget.videoTarget.windowId === 'browser:auto'),
+    ),
+    adaptedAppTarget ?? undefined,
+    undefined,
+  );
+  const adaptedLabel = pickBool(
+    Boolean(resolvedApp),
+    resolvedApp?.videoTarget.ownerName || resolvedApp?.videoTarget.title || null,
+    null,
+  );
+  const res = evalStreamTarget({
+    op: 'resolve-virtual-display-size',
+    isVirtualTarget: isWorkspaceVirtualDisplayTarget(target),
+    width: Math.trunc(size.width),
+    height: Math.trunc(size.height),
+    adaptedLabel,
+  });
+  const spec = res.resolved as { windowId: string; streamTargetId: string; title: string } | null | undefined;
+  return callBool(
+    Boolean(spec),
+    function buildManifest() {
+      const { width, height } = size;
+      const bounds = { ...target.videoTarget.windowBoundsTopLeftPx, width, height };
+      const baseManifest = {
+        ...target,
+        capture: { ...target.capture, displayBoundsTopLeftPx: bounds },
+        streamTargetId: spec!.streamTargetId,
+        videoTarget: {
+          ...target.videoTarget,
+          windowId: spec!.windowId,
+          title: spec!.title,
+          windowBoundsTopLeftPx: bounds,
+          cropRectTopLeftPx: { x: 0, y: 0, width, height },
+        },
+      };
+      return pickBool(
+        Boolean(resolvedApp),
+        { ...baseManifest, adaptedAppTarget: resolvedApp },
+        { ...baseManifest, adaptedAppTarget: undefined },
+      );
+    },
+    function invalid() { return null; },
+  );
 }
 
 export { APPLICATION_BINDINGS };

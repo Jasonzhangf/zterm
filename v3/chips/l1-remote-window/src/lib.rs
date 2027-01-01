@@ -3,13 +3,17 @@
 //! ABR control, 3-layer viewport geometry mapping, and codec negotiation.
 
 pub mod abr_ladder;
+pub mod atlas_view;
 pub mod codec_gate;
 pub mod host_stream_control;
 pub mod input_lease;
 pub mod overlay_geometry;
 pub mod overlay_helpers;
+pub mod remote_audio;
 pub mod stage_misc;
 pub mod stream_fsm;
+pub mod touch_host_controls;
+pub mod video_quality;
 pub mod viewport_geometry;
 pub mod virtual_controls;
 pub mod virtual_controls_state;
@@ -19,6 +23,16 @@ pub use abr_ladder::{
     pick_stream_path, step_abr_control, AbrControlPolicy, AbrTickIn, AbrTickOut,
     ABR_BACKOFF_ROWS, ABR_CONTROL_CHIP_ID, ABR_COST_BUCKETS, ABR_FPS_BY_TIER, ABR_TIER_ROWS,
     DEFAULT_ABR_CONTROL_POLICY,
+};
+pub use atlas_view::{
+    decide_atlas_frame_commit_gate, is_atlas_slot_quarter_scaled, is_target_in_atlas_layout,
+    project_atlas_input_point, project_tiled_layout_to_canvas_layout, resolve_near_square_grid,
+    AtlasCommitAction, AtlasCommitReason, AtlasFrameCommitGateIn, AtlasFrameCommitGateOut,
+    AtlasNormCropRect, AtlasProjectedPoint, AtlasRectF64, AtlasViewPolicy, CanvasLayoutProjected,
+    CanvasRectPx, CanvasWindowEntry, TiledLayoutSlotIn, TiledToCanvasOptions,
+    ATLAS_FRAME_COMMIT_GATE_DEFAULT_ASPECT_TOLERANCE, ATLAS_FRAME_COMMIT_GATE_ROWS,
+    ATLAS_FRAME_COMMIT_GATE_SAFETY_TIMEOUT_MS, ATLAS_VIEW_CHIP_ID, DEFAULT_ATLAS_VIEW_POLICY,
+    MULTI_WINDOW_SQUARE_PACK_TABLE,
 };
 pub use codec_gate::{
     negotiate_stream_codec, CodecFrameIn, CodecGateOut, CodecNegotiationPolicy,
@@ -63,6 +77,12 @@ pub use overlay_helpers::{
     REMOTE_WINDOW_INPUT_ROUTE_LABELS, REMOTE_WINDOW_LOCKED_MODE_ROWS,
     REMOTE_WINDOW_RESOLVED_ROUTE_LABELS, REMOTE_WINDOW_STAGE_LABELS,
 };
+pub use remote_audio::{
+    format_remote_audio_stats_summary, normalize_remote_audio_route_mode,
+    resolve_remote_audio_command, RemoteAudioCommand, RemoteAudioCommandIn, RemoteAudioPolicy,
+    RemoteAudioRouteMode, RemoteAudioStatsIn, DEFAULT_REMOTE_AUDIO_POLICY, REMOTE_AUDIO_CHIP_ID,
+    REMOTE_AUDIO_COMMAND_ROWS, REMOTE_AUDIO_ROUTE_MODES,
+};
 pub use stage_misc::{
     compute_display_pixels, derive_scaled_stage_font_tier_config,
     is_window_on_active_transmission_page, normalize_gamepad_axis, normalize_stage_font_tier_id,
@@ -78,6 +98,26 @@ pub use stream_fsm::{
     StreamLifecycleIn, StreamLifecycleOut, StreamLifecyclePolicy, StreamOp, StreamPhase,
     DEFAULT_STREAM_LIFECYCLE_POLICY, STAGE_SLOT_DECISIONS, STREAM_ENABLED_OPS,
     STREAM_FSM_CHIP_ID, STREAM_TRANSITIONS,
+};
+pub use touch_host_controls::{
+    build_drag_swipe_pointer_events, build_virtual_pinch_pointer_events, is_mobile_remote_target,
+    is_touch_screen_host_or_target, resolve_mobile_stage_aspect_ratio,
+    resolve_touch_fullscreen_chrome_mode, resolve_touch_stream_launch_policy, DragSwipeParamsIn,
+    TouchFullscreenChromeMode, TouchHostControlsPolicy, TouchStreamLaunchMode,
+    TouchStreamLaunchPolicyOut, VirtualPinchParamsIn, VirtualPointerEventOut, VirtualPointerPhase,
+    DEFAULT_DESKTOP_FLOATING_ASPECT_RATIO, DEFAULT_MOBILE_ASPECT_RATIO,
+    DEFAULT_MOBILE_COORD_SPACES, DEFAULT_MOBILE_TARGET_KINDS, DEFAULT_TOUCH_CAPABILITIES,
+    DEFAULT_TOUCH_FLOATING_ASPECT_RATIO, DEFAULT_TOUCH_HOST_CONTROLS_POLICY,
+    TOUCH_FULLSCREEN_CHROME_MODE_ROWS, TOUCH_HOST_CONTROLS_CHIP_ID,
+    TOUCH_STREAM_LAUNCH_POLICY_ROWS,
+};
+pub use video_quality::{
+    apply_remote_window_video_total_cap, is_valid_video_preference, migrate_legacy_bitrate_preset,
+    migrate_legacy_multiplier_to_mbps, resolve_legacy_multiplier,
+    resolve_remote_window_video_cap_bps, VideoPreferenceKind, VideoQualityPolicy,
+    DEFAULT_VIDEO_QUALITY_POLICY, LEGACY_BITRATE_PRESET_MIGRATION, LEGACY_MULTIPLIER_BASE_BPS,
+    QUALITY_BASE_BITRATE_BPS, SMOOTH_BASE_BITRATE_BPS, VIDEO_CAP_MAX_MBPS, VIDEO_CAP_MIN_MBPS,
+    VIDEO_PREFERENCE_NAMES, VIDEO_QUALITY_CHIP_ID,
 };
 pub use viewport_geometry::{
     map_viewport_touch, ViewportGeometryPolicy, ViewportTouchIn, ViewportTouchOut,

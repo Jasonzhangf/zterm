@@ -64,6 +64,14 @@ export const V3_CHIP_COLD_OPS = {
   remote_window_bottom_docks_eval: 44,
   remote_window_overlay_helpers_eval: 45,
   remote_window_message_misc_eval: 46,
+  remote_audio_eval: 47,
+  atlas_view_eval: 48,
+  touch_host_controls_eval: 49,
+  video_quality_eval: 50,
+  workspace_split_eval: 51,
+  workspace_stream_target_eval: 52,
+  connections_home_eval: 53,
+  preview_rail_eval: 54,
 } as const;
 
 export type V3ChipColdOp = keyof typeof V3_CHIP_COLD_OPS;

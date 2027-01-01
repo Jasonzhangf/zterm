@@ -1,16 +1,13 @@
 import { ATLAS_FRAME_COMMIT_GATE_TABLE } from './atlas-view-switch-fsm.tables.generated';
 // @policy-table
+import { evalV3ChipCold, makeV3Chip } from '../chips/v3-chip-wasm.js';
 import { evalNetworkWasm } from './zterm-network-wasm';
 import type { RemoteWindowCanvasLayoutV1, RemoteWindowTiledLayout } from '../connection/remote-window-protocol';
-import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
 
 /**
  * Pure zero-IO declarative FSM + decision tables for Unified Stage Atlas streaming.
- * Shared across Mac and Android clients so both use identical:
- * 1. Near-square grid packing (1-6 windows, minimizing bounding area & deviation from 1:1 square)
- * 2. 0ms local crop switching when target is already in atlasLayout
- * 3. 3-phase smooth expansion handoff (AtlasExpanding -> ReauthorizingPrimary -> CroppedAppView)
- * 4. Unified inverse input coordinate projection from cropped viewport -> atlas -> host screen
+ * Wave A4: geometry, packing, projection, and commit-gate decisions delegate to
+ * zero-import `v3` WASM op `48` (`atlas_view_eval`).
  */
 
 export type AtlasViewState =
@@ -41,7 +38,6 @@ export interface AtlasViewMemory {
   activeTargetId: string | null;
   pendingTargetId: string | null;
   atlasLayout: RemoteWindowTiledLayout | null;
-  /** True while expanding/reauthorizing so input projection pauses stale coordinates. */
   inputProjectionPaused: boolean;
 }
 
@@ -67,10 +63,6 @@ export interface NearSquareGridSpec {
   readonly rows: number;
 }
 
-/**
- * Declarative near-square grid packing table for 1-6 windows (10:12 cell aspect).
- * Minimizes total bounding-box area and deviation from 1:1 square.
- */
 export const MULTI_WINDOW_SQUARE_PACK_TABLE: readonly NearSquareGridSpec[] = [
   { count: 1, cols: 1, rows: 1 },
   { count: 2, cols: 2, rows: 1 },
@@ -80,52 +72,55 @@ export const MULTI_WINDOW_SQUARE_PACK_TABLE: readonly NearSquareGridSpec[] = [
   { count: 6, cols: 3, rows: 2 },
 ] as const;
 
-function pickBestNearSquareGrid(n: number, cellW: number, cellH: number): { cols: number; rows: number } {
-  const safeW = Math.max(1, cellW);
-  const safeH = Math.max(1, cellH);
-  const candidates = Array.from({ length: n }, (_, idx) => {
-    const cols = idx + 1;
-    const rows = Math.ceil(n / cols);
-    const totalW = cols * safeW;
-    const totalH = rows * safeH;
-    const score = totalW * totalH * (1 + 0.35 * Math.abs(Math.log(totalW / totalH)));
-    return { cols, rows, score };
-  });
-  return candidates.reduce((best, item) => (item.score < best.score ? item : best));
-}
+const evalAtlasViewChip = makeV3Chip<
+  Record<string, unknown>,
+  Record<string, unknown>
+>('atlas_view_eval');
 
 export function resolveNearSquareGrid(
   windowCount: number,
   cellW = 10,
   cellH = 12,
 ): { cols: number; rows: number } {
-  const n = Math.max(1, Math.floor(windowCount));
-  const tableHit = MULTI_WINDOW_SQUARE_PACK_TABLE.find((entry) => entry.count === n);
-  return tableHit && Math.abs(cellW / Math.max(1, cellH) - 10 / 12) < 0.05
-    ? { cols: tableHit.cols, rows: tableHit.rows }
-    : pickBestNearSquareGrid(n, cellW, cellH);
+  return evalAtlasViewChip({
+    op: 'near-square-grid',
+    windowCount,
+    cellW,
+    cellH,
+  }) as { cols: number; rows: number };
+}
+
+function getSlotTargetId(slot: { readonly targetId: string }): string {
+  return slot.targetId;
 }
 
 export function isTargetInAtlasLayout(
   layout: RemoteWindowTiledLayout | null | undefined,
   targetId: string | null | undefined,
 ): boolean {
-  return !layout || !targetId ? false : layout.slots.some((s) => s.targetId === targetId);
+  const slotTargetIds = (layout && Array.isArray(layout.slots) && Array.from(layout.slots, getSlotTargetId)) || [];
+  const out = evalAtlasViewChip({
+    op: 'target-in-layout',
+    slotTargetIds,
+    targetId: targetId ?? null,
+  }) as { included: boolean };
+  return out.included;
 }
 
-/**
- * True only when the target slot is significantly smaller than the largest slot
- * in a multi-window atlas (e.g. a 1/4-scale secondary tile in PrimaryPlusQuarter).
- * Uniform-resolution atlases always return false so switching stays 0ms local.
- */
+function pickSlotDims(slot: { readonly width: number; readonly height: number }): { width: number; height: number } {
+  return { width: slot.width, height: slot.height };
+}
+
 export function isAtlasSlotQuarterScaled(
   slots: ReadonlyArray<{ readonly width: number; readonly height: number }>,
   target: { readonly width: number; readonly height: number } | null | undefined,
 ): boolean {
-  const maxW = Math.max(0, ...slots.map((slot) => slot.width));
-  const maxH = Math.max(0, ...slots.map((slot) => slot.height));
-  return Boolean(target && slots.length >= 2 && maxW > 0 && maxH > 0)
-    && (target!.width < maxW * 0.75 || target!.height < maxH * 0.75);
+  const out = evalAtlasViewChip({
+    op: 'slot-quarter-scaled',
+    slots: Array.from(slots, pickSlotDims),
+    target: (target && { width: target.width, height: target.height }) || null,
+  }) as { quarterScaled: boolean };
+  return out.quarterScaled;
 }
 
 export function createInitialAtlasViewMemory(): AtlasViewMemory {
@@ -140,13 +135,13 @@ export function createInitialAtlasViewMemory(): AtlasViewMemory {
   };
 }
 
-const ATLAS_IN_LAYOUT = (targetExpr: unknown) => ({
-  $containsField: [{ $get: 'memory.atlasLayout.slots' }, 'targetId', targetExpr],
-}) as const;
+function atlasInLayoutExpr(targetExpr: unknown) {
+  return { $containsField: [{ $get: 'memory.atlasLayout.slots' }, 'targetId', targetExpr] } as const;
+}
 
-const ATLAS_EVENT_IN_LAYOUT = (targetExpr: unknown) => ({
-  $containsField: [{ $get: 'event.layout.slots' }, 'targetId', targetExpr],
-}) as const;
+function atlasEventInLayoutExpr(targetExpr: unknown) {
+  return { $containsField: [{ $get: 'event.layout.slots' }, 'targetId', targetExpr] } as const;
+}
 
 const ATLAS_COMMITTED_PENDING_NONEMPTY = { $notEmpty: { $get: 'memory.pendingTargetId' } } as const;
 const ATLAS_COMMITTED_TARGET = {
@@ -203,7 +198,7 @@ export const ATLAS_VIEW_SWITCH_TRANSITION_TABLE = Object.freeze({
           value: {
             state: {
               $if: [
-                ATLAS_EVENT_IN_LAYOUT({ $str: { $get: 'event.activeTargetId' } }),
+                atlasEventInLayoutExpr({ $str: { $get: 'event.activeTargetId' } }),
                 'CroppedAppView',
                 'FullAtlasGridView',
               ],
@@ -221,7 +216,7 @@ export const ATLAS_VIEW_SWITCH_TRANSITION_TABLE = Object.freeze({
           path: 'actions',
           value: {
             $if: [
-              ATLAS_EVENT_IN_LAYOUT({ $str: { $get: 'event.activeTargetId' } }),
+              atlasEventInLayoutExpr({ $str: { $get: 'event.activeTargetId' } }),
               [
                 {
                   kind: 'commit-layout-crop',
@@ -239,7 +234,7 @@ export const ATLAS_VIEW_SWITCH_TRANSITION_TABLE = Object.freeze({
       on: 'SELECT_APP',
       when: {
         $and: [
-          ATLAS_IN_LAYOUT({ $str: { $get: 'event.targetId' } }),
+          atlasInLayoutExpr({ $str: { $get: 'event.targetId' } }),
           { $contains: [['CroppedAppView', 'FullAtlasGridView', 'AwaitingSlotSwap'], { $get: 'memory.state' }] },
         ],
       },
@@ -265,7 +260,7 @@ export const ATLAS_VIEW_SWITCH_TRANSITION_TABLE = Object.freeze({
       on: 'SELECT_APP',
       when: {
         $and: [
-          { $not: ATLAS_IN_LAYOUT({ $str: { $get: 'event.targetId' } }) },
+          { $not: atlasInLayoutExpr({ $str: { $get: 'event.targetId' } }) },
           { $contains: [['CroppedAppView', 'FullAtlasGridView'], { $get: 'memory.state' }] },
         ],
       },
@@ -394,101 +389,47 @@ export function applyAtlasViewSwitchEvent(
     table: ATLAS_VIEW_SWITCH_TRANSITION_TABLE,
     input: { memory, event },
   });
-  return res.refusedReason
-    ? { memory, actions: [], refusedReason: res.refusedReason }
-    : { memory: res.memory, actions: res.actions };
+  const refused: { memory: AtlasViewMemory; actions: readonly AtlasViewAction[]; refusedReason?: string } | false =
+    Boolean(res.refusedReason) && { memory, actions: [], refusedReason: res.refusedReason };
+  return refused || { memory: res.memory, actions: res.actions };
 }
 
-/**
- * Table 4 inverse input projection:
- * Maps client normalized pointer (u, v) in [0,1]^2 on the displayed cropped viewport
- * -> normalized atlas coordinate (ax, ay)
- * -> host screen coordinate (sx, sy).
- */
 export function projectAtlasInputPoint(params: {
   u: number;
   v: number;
   crop: AtlasNormCropRect | null;
   atlasBounds: AtlasRect;
 }): { ax: number; ay: number; sx: number; sy: number } {
-  const u = Math.max(0, Math.min(1, params.u));
-  const v = Math.max(0, Math.min(1, params.v));
-  const ax = params.crop ? params.crop.nx + u * params.crop.nw : u;
-  const ay = params.crop ? params.crop.ny + v * params.crop.nh : v;
-  return {
-    ax,
-    ay,
-    sx: params.atlasBounds.x + ax * params.atlasBounds.w,
-    sy: params.atlasBounds.y + ay * params.atlasBounds.h,
-  };
+  return evalAtlasViewChip({
+    op: 'project-input-point',
+    u: params.u,
+    v: params.v,
+    crop: params.crop ?? null,
+    atlasBounds: params.atlasBounds,
+  }) as { ax: number; ay: number; sx: number; sy: number };
 }
 
-/**
- * Pure projection from a Unified Stage Atlas `RemoteWindowTiledLayout` to
- * `RemoteWindowCanvasLayoutV1` so canvas-based clients (Android) reuse their
- * single crop/input pipeline when multiple apps share 1 Stage Atlas encoder.
- */
-function buildCanvasLayoutFromTiled(
-  layout: RemoteWindowTiledLayout,
-  options?: {
-    layoutGeneration?: number;
-    atlasBounds?: { w: number; h: number } | null;
-    focusTargetId?: string | null;
-    activePid?: number | null;
-    allowedTargetIds?: ReadonlyArray<string>;
-  },
-): RemoteWindowCanvasLayoutV1 | null {
-  const allowedSet = options?.allowedTargetIds && options.allowedTargetIds.length > 0
-    ? new Set(options.allowedTargetIds)
-    : null;
-  const focusSlot = options?.focusTargetId
-    ? layout.slots.find((s) => s.targetId === options.focusTargetId)
-    : undefined;
-  const effectivePid = options?.activePid && options.activePid > 0
-    ? options.activePid
-    : (focusSlot && focusSlot.pid > 0 ? focusSlot.pid : null);
+interface WireCanvasLayout {
+  version: 1;
+  layoutGeneration: number;
+  atlasBoundsKnown: boolean;
+  canvasWidth: number;
+  canvasHeight: number;
+  focusTargetId: string;
+  windows: Array<{
+    windowId: string;
+    rect: { x: number; y: number; width: number; height: number };
+    zIndex: number;
+  }>;
+}
 
-  // Strictly filter out any slots outside the current transmission page (e.g., unrelated apps).
-  const pageSlots = layout.slots.filter((slot) => (
-    allowedSet
-      ? (allowedSet.has(slot.targetId) || (effectivePid !== null && slot.pid === effectivePid))
-      : (effectivePid === null || slot.pid === effectivePid)
-  ));
-  const effectiveSlots = pageSlots.length > 0 ? pageSlots : layout.slots;
-  const hasSubFrameCrop = effectiveSlots.some((s) => s.nw < 0.995 || s.nh < 0.995);
-  const atlasBoundsKnown = Boolean(
-    options?.atlasBounds
-    && options.atlasBounds.w > 0
-    && options.atlasBounds.h > 0,
-  );
-  const canvasW = Math.max(1, Math.round(options?.atlasBounds?.w || 10_000));
-  const canvasH = Math.max(1, Math.round(options?.atlasBounds?.h || 10_000));
-  const resolvedFocusId = (options?.focusTargetId && effectiveSlots.some((s) => s.targetId === options.focusTargetId))
-    ? options.focusTargetId
-    : (effectiveSlots[0]?.targetId || '');
-  return effectiveSlots.length < 2 && !hasSubFrameCrop
-    ? null
-    : {
-      version: 1,
-      layoutGeneration: Math.max(1, Math.round(options?.layoutGeneration ?? 1)),
-      atlasBoundsKnown,
-      canvasSize: { width: canvasW, height: canvasH },
-      focusTargetId: resolvedFocusId,
-      windows: effectiveSlots.map((slot, idx) => {
-        const rect = {
-          x: Math.round(slot.nx * canvasW),
-          y: Math.round(slot.ny * canvasH),
-          width: Math.max(1, Math.round(slot.nw * canvasW)),
-          height: Math.max(1, Math.round(slot.nh * canvasH)),
-        };
-        return {
-          windowId: slot.targetId,
-          sourceRectTopLeftPx: rect,
-          canvasRectPx: rect,
-          zIndex: idx,
-        };
-      }),
-    };
+function toCanvasWindowEntry(w: WireCanvasLayout['windows'][number]) {
+  return {
+    windowId: w.windowId,
+    sourceRectTopLeftPx: w.rect,
+    canvasRectPx: w.rect,
+    zIndex: w.zIndex,
+  };
 }
 
 export function projectTiledLayoutToCanvasLayout(
@@ -502,7 +443,25 @@ export function projectTiledLayoutToCanvasLayout(
   },
 ): RemoteWindowCanvasLayoutV1 | null {
   const hasSlots = Boolean(tiledLayout && Array.isArray(tiledLayout.slots) && tiledLayout.slots.length > 0);
-  return hasSlots ? buildCanvasLayoutFromTiled(tiledLayout!, options) : null;
+  const out = (hasSlots && evalAtlasViewChip({
+    op: 'project-tiled-to-canvas',
+    slots: tiledLayout!.slots,
+    layoutGeneration: options?.layoutGeneration ?? null,
+    atlasBoundsW: options?.atlasBounds?.w ?? null,
+    atlasBoundsH: options?.atlasBounds?.h ?? null,
+    focusTargetId: options?.focusTargetId ?? null,
+    activePid: options?.activePid ?? null,
+    allowedTargetIds: (options?.allowedTargetIds && Array.from(options.allowedTargetIds)) || [],
+  })) as { layout?: WireCanvasLayout | null } | false;
+  const layout = (out && out.layout) || null;
+  return (layout && {
+    version: layout.version,
+    layoutGeneration: layout.layoutGeneration,
+    atlasBoundsKnown: layout.atlasBoundsKnown,
+    canvasSize: { width: layout.canvasWidth, height: layout.canvasHeight },
+    focusTargetId: layout.focusTargetId,
+    windows: Array.from(layout.windows, toCanvasWindowEntry),
+  }) || null;
 }
 
 export const ATLAS_FRAME_COMMIT_GATE_DEFAULT_ASPECT_TOLERANCE = 0.08;
@@ -542,35 +501,22 @@ export interface AtlasFrameCommitGateRow {
   readonly reason: AtlasFrameCommitGateReason;
 }
 
-
 export function decideAtlasFrameCommitGate(
   input: AtlasFrameCommitGateInput,
 ): AtlasFrameCommitGateDecision {
-  const tolerance = input.aspectTolerance ?? ATLAS_FRAME_COMMIT_GATE_DEFAULT_ASPECT_TOLERANCE;
-  const dimsReady = input.videoWidth > 0
-    && input.videoHeight > 0
-    && input.layoutWidth > 0
-    && input.layoutHeight > 0;
-  const aspectAligned = !input.atlasBoundsKnown || (
-    dimsReady
-    && Math.abs((input.videoWidth / input.videoHeight) / (input.layoutWidth / input.layoutHeight) - 1) <= tolerance
-  );
-  const transitionBlocked = input.switchPending;
-  const freshFrameSatisfied = !input.awaitingFreshFrame
-    || input.hasFreshFrame
-    || input.freshFrameTimedOut;
-
-  const row = decideWorkspaceExact(ATLAS_FRAME_COMMIT_GATE_TABLE, {
-    dimsReady,
-    aspectAligned,
-    transitionBlocked,
-    freshFrameSatisfied,
+  return evalV3ChipCold<Record<string, unknown>, AtlasFrameCommitGateDecision>('atlas_view_eval', {
+    op: 'commit-gate',
+    videoWidth: input.videoWidth,
+    videoHeight: input.videoHeight,
+    layoutWidth: input.layoutWidth,
+    layoutHeight: input.layoutHeight,
+    atlasBoundsKnown: Boolean(input.atlasBoundsKnown),
+    switchPending: Boolean(input.switchPending),
+    awaitingFreshFrame: Boolean(input.awaitingFreshFrame),
+    hasFreshFrame: Boolean(input.hasFreshFrame),
+    freshFrameTimedOut: Boolean(input.freshFrameTimedOut),
+    aspectTolerance: input.aspectTolerance ?? ATLAS_FRAME_COMMIT_GATE_DEFAULT_ASPECT_TOLERANCE,
   });
-  return {
-    action: row.action,
-    reason: row.reason,
-  };
 }
-
 
 export { ATLAS_FRAME_COMMIT_GATE_TABLE };

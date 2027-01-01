@@ -389,12 +389,95 @@ describe('v3-chip-wasm zero-import bridge', () => {
     ).toBe(false);
   });
 
+  it('evaluates all 8 Wave A4 remote window and workspace cold ops (47..=54)', () => {
+    expect(
+      evalV3ChipCold<unknown, { command: string }>('remote_audio_eval', {
+        op: 'command',
+        streaming: true,
+        desiredEnabled: true,
+        active: false,
+        routeChanged: false,
+        needsInitialStop: false,
+      }).command,
+    ).toBe('start');
+
+    expect(
+      evalV3ChipCold<unknown, { cols: number; rows: number }>('atlas_view_eval', {
+        op: 'near-square-grid',
+        windowCount: 4,
+        cellW: 10,
+        cellH: 12,
+      }),
+    ).toEqual({ cols: 2, rows: 2 });
+
+    expect(
+      evalV3ChipCold<unknown, { isTarget: boolean }>('touch_host_controls_eval', {
+        op: 'is-target',
+        videoKind: 'android-display',
+      }).isTarget,
+    ).toBe(true);
+
+    expect(
+      evalV3ChipCold<unknown, { isTouch: boolean }>('touch_host_controls_eval', {
+        op: 'is-touch-host-or-target',
+        hostCapabilities: ['android-host'],
+      }).isTouch,
+    ).toBe(true);
+
+    expect(
+      evalV3ChipCold<unknown, { capBps: number }>('video_quality_eval', {
+        op: 'resolve-cap-bps',
+        mbps: 8,
+      }).capBps,
+    ).toBe(8_000_000);
+
+    expect(
+      evalV3ChipCold<unknown, { plan: { activePaneId: string; paneIds: string[] } }>(
+        'workspace_split_eval',
+        {
+          op: 'set-quad-layout',
+          panes: [
+            { id: 'p1', tabCount: 1 },
+            { id: 'p2', tabCount: 0 },
+          ],
+          preferredActiveId: 'p2',
+        },
+      ).plan,
+    ).toMatchObject({ activePaneId: 'p1', paneIds: ['p1'] });
+
+    expect(
+      evalV3ChipCold<unknown, { action: string }>('workspace_stream_target_eval', {
+        op: 'resolve-target',
+        exactCount: 1,
+        exactOffScreen: true,
+        canonicalAvailable: true,
+      }).action,
+    ).toBe('rebind');
+
+    expect(
+      evalV3ChipCold<unknown, { badge: string }>('connections_home_eval', {
+        op: 'host-badge',
+        hasRelayRtcCandidate: false,
+        tagsLower: '',
+        endpoint: '100.66.1.82:3333',
+      }).badge,
+    ).toBe('Tailscale 线路');
+
+    expect(
+      evalV3ChipCold<unknown, { action: string }>('preview_rail_eval', {
+        op: 'clipboard-idempotent-sync',
+        contentHash: 'abc',
+        lastAppliedFromHubHash: 'abc',
+      }).action,
+    ).toBe('ignore-hub-echo');
+  });
+
   it('fails closed on unknown op names and updates diagnostics', () => {
     expect(() => evalV3ChipCold('nonexistent_op' as V3ChipColdOp, {})).toThrow(
       'ZTERM_V3_CHIP_WASM_UNKNOWN_OP:nonexistent_op',
     );
     const diag = getV3ChipWasmDiagnostics();
-    expect(diag.callCount).toBeGreaterThanOrEqual(38);
-    expect(diag.lastOp).toBe('remote_window_message_misc_eval');
+    expect(diag.callCount).toBeGreaterThanOrEqual(46);
+    expect(diag.lastOp).toBe('preview_rail_eval');
   });
 });
