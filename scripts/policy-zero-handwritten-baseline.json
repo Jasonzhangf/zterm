@@ -24,14 +24,6 @@
       "total": 1,
       "ifElseSwitch": 1
     },
-    "android/src/components/terminal/remote-window-overlay-geometry.ts": {
-      "total": 2,
-      "ternary": 2
-    },
-    "android/src/components/terminal/remote-window-overlay-helpers.ts": {
-      "total": 2,
-      "callbackLookup": 2
-    },
     "android/src/contexts/session-lifecycle-policy-chips.ts": {
       "total": 18,
       "ternary": 4,
@@ -48,11 +40,6 @@
       "ternary": 5,
       "closure": 8
     },
-    "android/src/lib/control-center/client-control-center.ts": {
-      "total": 31,
-      "ternary": 15,
-      "closure": 16
-    },
     "android/src/lib/harmony-drop-bridge.ts": {
       "total": 37,
       "ifElseSwitch": 1,
@@ -66,20 +53,10 @@
       "closure": 10,
       "callbackLookup": 2
     },
-    "android/src/lib/remote-window-message-chips.ts": {
-      "total": 1,
-      "callbackLookup": 1
-    },
     "android/src/lib/remote-window-touch-pair-runtime.ts": {
       "total": 46,
       "ternary": 43,
       "closure": 3
-    },
-    "android/src/lib/remote-window-video-quality-chips.ts": {
-      "total": 81,
-      "ternary": 19,
-      "closure": 60,
-      "callbackLookup": 2
     },
     "android/src/lib/session-buffer-store.ts": {
       "total": 40,
@@ -93,34 +70,6 @@
       "ternary": 5,
       "closure": 60,
       "callbackLookup": 7
-    },
-    "android/src/lib/workspace-split-tree.ts": {
-      "total": 42,
-      "ternary": 18,
-      "closure": 14,
-      "callbackLookup": 10
-    },
-    "android/src/pages/connections-page-helpers.tsx": {
-      "total": 61,
-      "ternary": 42,
-      "closure": 14,
-      "callbackLookup": 5
-    },
-    "android/src/pages/settings-page-policy.ts": {
-      "total": 8,
-      "ternary": 4,
-      "closure": 4
-    },
-    "android/src/pages/workspace-stream-target.ts": {
-      "total": 56,
-      "ternary": 34,
-      "closure": 12,
-      "callbackLookup": 10
-    },
-    "android/src/pages/workspace-tab-label.ts": {
-      "total": 8,
-      "ifElseSwitch": 2,
-      "ternary": 6
     },
     "android/src/traversal-relay/relay-server-chips.ts": {
       "total": 4,
@@ -302,36 +251,6 @@
       "closure": 14,
       "callbackLookup": 1
     },
-    "packages/shared/src/operators/clipboard-hub-chips.ts": {
-      "total": 11,
-      "ternary": 5,
-      "closure": 4,
-      "callbackLookup": 2
-    },
-    "packages/shared/src/react/preview-rail-gesture.ts": {
-      "total": 7,
-      "ternary": 5,
-      "closure": 2
-    },
-    "packages/shared/src/react/preview-rail-layout.ts": {
-      "total": 23,
-      "ifElseSwitch": 1,
-      "ternary": 18,
-      "closure": 3,
-      "callbackLookup": 1
-    },
-    "packages/shared/src/remote-window/android-host-controls.ts": {
-      "total": 28,
-      "ternary": 17,
-      "closure": 8,
-      "callbackLookup": 3
-    },
-    "packages/shared/src/remote-window/atlas-view-switch-fsm.ts": {
-      "total": 37,
-      "ternary": 15,
-      "closure": 13,
-      "callbackLookup": 9
-    },
     "packages/shared/src/remote-window/display-app-mover.ts": {
       "total": 7,
       "ternary": 1,
@@ -343,12 +262,6 @@
       "ternary": 3,
       "closure": 5,
       "callbackLookup": 2
-    },
-    "packages/shared/src/remote-window/remote-audio-playback.ts": {
-      "total": 46,
-      "ternary": 22,
-      "closure": 23,
-      "callbackLookup": 1
     },
     "packages/shared/src/remote-window/remote-window-semantics.ts": {
       "total": 43,

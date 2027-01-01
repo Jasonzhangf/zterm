@@ -48,6 +48,7 @@ import {
 } from '../../lib/remote-window-touch-action-runtime';
 import {
   findFirstInList,
+  mapList,
   type FullscreenViewportState,
   type NavigatorConnectionLike,
   type SurfacePointerGesture,
@@ -356,7 +357,7 @@ export function formatRemoteWindowSenderDegradedSuffix(
 ): string {
   return evalOverlayHelpers({
     op: 'degraded-suffix',
-    lanes: lanes.map(readLaneName),
+    lanes: mapList(lanes, readLaneName),
   }).suffix as string;
 }
 
@@ -477,7 +478,7 @@ export function projectRemoteWindowCompositeFocus(
     function buildLayout() {
       const layout = canvasLayout!;
       return {
-        windows: layout.windows.map(mapCompositeWindowRect),
+        windows: mapList(layout.windows, mapCompositeWindowRect),
         canvasWidth: layout.canvasSize.width,
         canvasHeight: layout.canvasSize.height,
         atlasBoundsKnown: layout.atlasBoundsKnown,

@@ -1,13 +1,12 @@
 // @policy-table
+import { makeV3Chip } from '../chips/v3-chip-wasm.js';
 import { createStorageSchemaTable, createTypedSignalChannel } from '../fsm/storage-schema-table';
-import { evalNetworkWasm } from './zterm-network-wasm';
 
 export const AUTO_VIRTUAL_MIC_STORAGE_KEY = 'zterm:auto-virtual-mic:v1';
 export const AUTO_REMOTE_AUDIO_STORAGE_KEY = 'zterm:auto-remote-audio:v1';
 export const REMOTE_AUDIO_ROUTE_MODE_STORAGE_KEY = 'zterm:remote-audio-route-mode:v1';
 export const NETWORK_HUD_OPEN_STORAGE_KEY = 'zterm:remote-window:network-hud-v1';
 export type RemoteAudioRouteMode = 'remote-mute-host' | 'both' | 'host-only';
-const VALID_REMOTE_AUDIO_ROUTE_MODES = new Set<string>(['remote-mute-host', 'both', 'host-only']);
 export const REMOTE_AUDIO_DATA_CHANNEL_LABEL = 'zterm-audio';
 /** 4-byte ASCII magic header (`"ZVM1"`) prefixing every upstream binary virtual mic frame. */
 export const VIRTUAL_MIC_BINARY_MAGIC = new Uint8Array([0x5a, 0x56, 0x4d, 0x31]);
@@ -16,18 +15,26 @@ export const REMOTE_AUDIO_HEADER_BYTES = 8;
 
 const IS_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([0x0102]).buffer)[0] === 0x02;
 
-/**
- * Encodes mono PCM16 samples into an upstream `"ZVM1"` binary frame with a single allocation:
- * `[0x5A,0x56,0x4D,0x31][sampleRate:u32 LE][i16 LE...]`.
- * Zero `btoa` or intermediate string allocations.
- */
+const evalRemoteAudioChip = makeV3Chip<
+  Record<string, unknown>,
+  Record<string, unknown>
+>('remote_audio_eval');
+
 function writePcm16BigEndianToLittleEndian(
   frame: Uint8Array,
   pcm16: Int16Array,
   pcmByteLen: number,
 ): Uint8Array {
   const pcmView = new DataView(frame.buffer, frame.byteOffset + REMOTE_AUDIO_HEADER_BYTES, pcmByteLen);
-  pcm16.forEach((sample, i) => pcmView.setInt16(i * 2, sample, true));
+  function writeSample(sample: number, i: number): void {
+    pcmView.setInt16(i * 2, sample, true);
+  }
+  pcm16.forEach(writeSample);
+  return frame;
+}
+
+function copyBytesIntoFrame(frame: Uint8Array, bytes: Uint8Array): Uint8Array {
+  frame.set(bytes, REMOTE_AUDIO_HEADER_BYTES);
   return frame;
 }
 
@@ -35,25 +42,40 @@ export function encodeVirtualMicBinaryFrame(
   pcm16: Int16Array | Uint8Array,
   sampleRate: number,
 ): Uint8Array {
-  const rate = Number.isFinite(sampleRate) ? Math.max(8000, Math.trunc(sampleRate)) : 16000;
+  const rate = (Number.isFinite(sampleRate) && Math.max(8000, Math.trunc(sampleRate))) || 16000;
   const pcmByteLen = pcm16.byteLength & ~1;
   const frame = new Uint8Array(REMOTE_AUDIO_HEADER_BYTES + pcmByteLen);
   frame.set(VIRTUAL_MIC_BINARY_MAGIC, 0);
   new DataView(frame.buffer, frame.byteOffset, REMOTE_AUDIO_HEADER_BYTES).setUint32(4, rate, true);
-  const copyDirect = (bytes: Uint8Array): Uint8Array => {
-    frame.set(bytes, REMOTE_AUDIO_HEADER_BYTES);
-    return frame;
-  };
-  return pcm16 instanceof Uint8Array
-    ? copyDirect(pcmByteLen === pcm16.byteLength ? pcm16 : pcm16.subarray(0, pcmByteLen))
-    : IS_LITTLE_ENDIAN
-      ? copyDirect(new Uint8Array(pcm16.buffer, pcm16.byteOffset, pcmByteLen))
-      : writePcm16BigEndianToLittleEndian(frame, pcm16, pcmByteLen);
+  const isU8 = pcm16 instanceof Uint8Array;
+  const u8Slice = (isU8 && (pcm16 as Uint8Array).subarray(0, pcmByteLen)) || null;
+  const i16Bytes = (!isU8 && IS_LITTLE_ENDIAN && new Uint8Array(pcm16.buffer, pcm16.byteOffset, pcmByteLen)) || null;
+  return (u8Slice && copyBytesIntoFrame(frame, u8Slice))
+    || (i16Bytes && copyBytesIntoFrame(frame, i16Bytes))
+    || writePcm16BigEndianToLittleEndian(frame, pcm16 as Int16Array, pcmByteLen);
 }
 
 export const remoteAutoAudioSignalChannel = createTypedSignalChannel<boolean>();
 export const remoteAudioRouteModeSignalChannel = createTypedSignalChannel<RemoteAudioRouteMode>();
 export const remoteNetworkHudSignalChannel = createTypedSignalChannel<boolean>();
+
+function normalizeRouteMode(rawMode?: string | null, autoEnabled?: boolean): RemoteAudioRouteMode {
+  const out = evalRemoteAudioChip({
+    op: 'normalize-route-mode',
+    rawMode: rawMode ?? null,
+    autoEnabled: autoEnabled ?? null,
+  }) as { mode: RemoteAudioRouteMode };
+  return out.mode;
+}
+
+function parseStoredRouteMode(raw: string | null): RemoteAudioRouteMode {
+  const trimmed = raw?.trim() ?? '';
+  return normalizeRouteMode(trimmed, trimmed !== 'host-only');
+}
+
+function serializeStoredRouteMode(val: RemoteAudioRouteMode): string {
+  return val;
+}
 
 export const REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE = createStorageSchemaTable({
   autoVirtualMic: {
@@ -70,13 +92,8 @@ export const REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE = createStorageSchemaTable({
     kind: 'custom',
     key: REMOTE_AUDIO_ROUTE_MODE_STORAGE_KEY,
     fallback: 'remote-mute-host' as RemoteAudioRouteMode,
-    parse: (raw) => {
-      const value = raw?.trim() ?? '';
-      return VALID_REMOTE_AUDIO_ROUTE_MODES.has(value)
-        ? (value as RemoteAudioRouteMode)
-        : 'remote-mute-host';
-    },
-    serialize: (val) => val,
+    parse: parseStoredRouteMode,
+    serialize: serializeStoredRouteMode,
   },
   networkHudOpen: {
     kind: 'boolean',
@@ -92,96 +109,102 @@ export function resolveRemoteAudioCommand(facts: {
   routeChanged?: boolean;
   needsInitialStop?: boolean;
 }): 'start' | 'stop' | 'none' {
-  const input = {
-    streaming: facts.streaming,
-    desiredEnabled: facts.desiredEnabled,
-    active: facts.active,
+  const out = evalRemoteAudioChip({
+    op: 'command',
+    streaming: Boolean(facts.streaming),
+    desiredEnabled: Boolean(facts.desiredEnabled),
+    active: Boolean(facts.active),
     routeChanged: Boolean(facts.routeChanged),
     needsInitialStop: Boolean(facts.needsInitialStop),
-  };
-  return evalNetworkWasm<{ input: typeof input }, { command: 'start' | 'stop' | 'none' }>(
-    'shared_remote_window_remote_audio_command',
-    { input },
-  ).command;
+  }) as { command: 'start' | 'stop' | 'none' };
+  return out.command;
 }
 
-export const readAutoVirtualMicEnabled = (): boolean =>
-  REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoVirtualMic.read();
+export function readAutoVirtualMicEnabled(): boolean {
+  return REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoVirtualMic.read();
+}
 
-export const writeAutoVirtualMicEnabled = (enabled: boolean): void => {
+export function writeAutoVirtualMicEnabled(enabled: boolean): void {
   REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoVirtualMic.write(enabled);
-};
+}
 
-export const readRemoteAudioRouteMode = (): RemoteAudioRouteMode => {
+export function readRemoteAudioRouteMode(): RemoteAudioRouteMode {
   const autoEnabled = REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoRemoteAudio.read();
   const mode = REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.remoteAudioRouteMode.read();
-  return !autoEnabled
-    ? 'host-only'
-    : (mode === 'host-only' ? 'remote-mute-host' : mode);
-};
+  return normalizeRouteMode(mode, autoEnabled);
+}
 
-export const writeRemoteAudioRouteMode = (mode: RemoteAudioRouteMode): void => {
-  const next: RemoteAudioRouteMode = VALID_REMOTE_AUDIO_ROUTE_MODES.has(mode)
-    ? mode
-    : 'remote-mute-host';
+export function writeRemoteAudioRouteMode(mode: RemoteAudioRouteMode): void {
+  const next = normalizeRouteMode(mode, mode !== 'host-only');
   REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.remoteAudioRouteMode.write(next);
   const autoEnabled = next !== 'host-only';
   REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoRemoteAudio.write(autoEnabled);
   remoteAudioRouteModeSignalChannel.publish(next);
   remoteAutoAudioSignalChannel.publish(autoEnabled);
-};
+}
 
-export const subscribeRemoteAudioRouteMode = (listener: (mode: RemoteAudioRouteMode) => void): (() => void) => {
+interface UnsubscribeFn {
+  (): void;
+}
+
+interface RouteModeListener {
+  (mode: RemoteAudioRouteMode): void;
+}
+
+interface BooleanListener {
+  (enabled: boolean): void;
+}
+
+export function subscribeRemoteAudioRouteMode(listener: RouteModeListener): UnsubscribeFn {
   const unsubChannel = remoteAudioRouteModeSignalChannel.subscribe(listener);
-  const onStorage = (event: StorageEvent) => {
-    event.key === REMOTE_AUDIO_ROUTE_MODE_STORAGE_KEY || event.key === AUTO_REMOTE_AUDIO_STORAGE_KEY
-      ? listener(readRemoteAudioRouteMode())
-      : undefined;
-  };
+  function onStorage(event: StorageEvent): void {
+    const relevant = event.key === REMOTE_AUDIO_ROUTE_MODE_STORAGE_KEY || event.key === AUTO_REMOTE_AUDIO_STORAGE_KEY;
+    relevant && listener(readRemoteAudioRouteMode());
+  }
   const hasWindow = typeof window !== 'undefined' && typeof window.addEventListener === 'function';
-  hasWindow ? window.addEventListener('storage', onStorage) : undefined;
-  return () => {
+  hasWindow && window.addEventListener('storage', onStorage);
+  function cleanup(): void {
     unsubChannel();
-    hasWindow ? window.removeEventListener('storage', onStorage) : undefined;
-  };
-};
+    hasWindow && window.removeEventListener('storage', onStorage);
+  }
+  return cleanup;
+}
 
-export const readAutoRemoteAudioEnabled = (): boolean =>
-  REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoRemoteAudio.read();
+export function readAutoRemoteAudioEnabled(): boolean {
+  return REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoRemoteAudio.read();
+}
 
-export const writeAutoRemoteAudioEnabled = (enabled: boolean): void => {
+export function writeAutoRemoteAudioEnabled(enabled: boolean): void {
   REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoRemoteAudio.write(enabled);
   const currentMode = REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.remoteAudioRouteMode.read();
-  const nextMode: RemoteAudioRouteMode = enabled
-    ? (currentMode === 'host-only' ? 'remote-mute-host' : currentMode)
-    : 'host-only';
+  const nextMode = normalizeRouteMode(currentMode, enabled);
   REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.remoteAudioRouteMode.write(nextMode);
   remoteAutoAudioSignalChannel.publish(enabled);
   remoteAudioRouteModeSignalChannel.publish(nextMode);
-};
+}
 
-export const subscribeAutoRemoteAudioEnabled = (listener: (enabled: boolean) => void): (() => void) => {
+export function subscribeAutoRemoteAudioEnabled(listener: BooleanListener): UnsubscribeFn {
   const unsubChannel = remoteAutoAudioSignalChannel.subscribe(listener);
-  const onStorage = (event: StorageEvent) => {
-    event.key === AUTO_REMOTE_AUDIO_STORAGE_KEY
-      ? listener(readAutoRemoteAudioEnabled())
-      : undefined;
-  };
+  function onStorage(event: StorageEvent): void {
+    (event.key === AUTO_REMOTE_AUDIO_STORAGE_KEY) && listener(readAutoRemoteAudioEnabled());
+  }
   const hasWindow = typeof window !== 'undefined' && typeof window.addEventListener === 'function';
-  hasWindow ? window.addEventListener('storage', onStorage) : undefined;
-  return () => {
+  hasWindow && window.addEventListener('storage', onStorage);
+  function cleanup(): void {
     unsubChannel();
-    hasWindow ? window.removeEventListener('storage', onStorage) : undefined;
-  };
-};
+    hasWindow && window.removeEventListener('storage', onStorage);
+  }
+  return cleanup;
+}
 
-export const readSharedNetworkHudOpen = (): boolean =>
-  REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.networkHudOpen.read();
+export function readSharedNetworkHudOpen(): boolean {
+  return REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.networkHudOpen.read();
+}
 
-export const writeSharedNetworkHudOpen = (open: boolean): void => {
+export function writeSharedNetworkHudOpen(open: boolean): void {
   REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.networkHudOpen.write(open);
   remoteNetworkHudSignalChannel.publish(open);
-};
+}
 
 export interface RemoteAudioRtpSummary {
   readonly codec: string | null;
@@ -193,25 +216,18 @@ export interface RemoteAudioRtpSummary {
   readonly concealedRatio: number | null;
 }
 
-function formatAudioLossSegment(audio: RemoteAudioRtpSummary): string {
-  const totalPkts = audio.packetsReceived + Math.max(0, audio.packetsLost);
-  const lossPct = totalPkts > 0 ? (Math.max(0, audio.packetsLost) / totalPkts) * 100 : 0;
-  return totalPkts > 0 ? '丢包 ' + lossPct.toFixed(lossPct < 1 ? 1 : 0) + '%' : '';
-}
-
-export const formatRemoteAudioStatsSummary = (
+export function formatRemoteAudioStatsSummary(
   audio: RemoteAudioRtpSummary | null | undefined,
-): string => (
-  !audio || audio.packetsReceived <= 0
-    ? ''
-    : [
-      (audio.codec || 'opus').replace(/^audio\//i, ''),
-      audio.bitrateKbps !== null && Number.isFinite(audio.bitrateKbps) && audio.bitrateKbps > 0
-        ? String(Math.round(audio.bitrateKbps)) + ' kbps'
-        : '',
-      audio.jitterBufferDelayMs !== null && Number.isFinite(audio.jitterBufferDelayMs)
-        ? 'NetEq ' + String(Math.round(audio.jitterBufferDelayMs)) + ' ms'
-        : '',
-      formatAudioLossSegment(audio),
-    ].filter(Boolean).join(' · ')
-);
+): string {
+  const out = evalRemoteAudioChip({
+    op: 'format-stats',
+    audio: (audio && {
+      codec: audio.codec ?? null,
+      bitrateKbps: audio.bitrateKbps ?? null,
+      jitterBufferDelayMs: audio.jitterBufferDelayMs ?? null,
+      packetsLost: audio.packetsLost,
+      packetsReceived: audio.packetsReceived,
+    }) || null,
+  }) as { summary: string };
+  return out.summary;
+}

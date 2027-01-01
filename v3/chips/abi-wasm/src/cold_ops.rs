@@ -659,6 +659,8 @@ pub fn cold_dispatch_bytes(op_code: u32, req_bytes: &[u8]) -> Result<Vec<u8>, i3
             .or_else(|| crate::domain_transport_ops::dispatch_transport_op(op_code, req_bytes))
             .or_else(|| crate::domain_terminal_ops::dispatch_terminal_op(op_code, req_bytes))
             .or_else(|| crate::domain_rw_ops::dispatch_remote_window_op(op_code, req_bytes))
+            .or_else(|| crate::domain_rw_wave4_ops::dispatch_rw_a4_op(op_code, req_bytes))
+            .or_else(|| crate::domain_workspace_ops::dispatch_ws_a4_op(op_code, req_bytes))
             .unwrap_or(Err(ERR_UNKNOWN_OP)),
     }
 }

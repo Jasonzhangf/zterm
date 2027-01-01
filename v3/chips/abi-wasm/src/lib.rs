@@ -13,9 +13,11 @@ mod cold_ops;
 mod domain_file_ops;
 mod domain_rw_controls_ops;
 mod domain_rw_ops;
+mod domain_rw_wave4_ops;
 mod domain_terminal_ops;
 mod domain_transport_ops;
 mod domain_update_ops;
+mod domain_workspace_ops;
 
 use std::sync::{Mutex, OnceLock};
 use zterm_v3_protocol::{PROTOCOL_MAJOR_VERSION, REX_API_REVISION, WIRE_MAGIC};
@@ -55,6 +57,14 @@ pub use domain_rw_ops::{
     COLD_OP_REMOTE_WINDOW_MESSAGE_MISC_EVAL, COLD_OP_REMOTE_WINDOW_OVERLAY_GEOMETRY_EVAL,
     COLD_OP_REMOTE_WINDOW_OVERLAY_HELPERS_EVAL, COLD_OP_REMOTE_WINDOW_STAGE_MISC_EVAL,
     COLD_OP_WEBRTC_DIAGNOSTICS_EVAL,
+};
+pub use domain_rw_wave4_ops::{
+    COLD_OP_ATLAS_VIEW_EVAL, COLD_OP_REMOTE_AUDIO_EVAL, COLD_OP_TOUCH_HOST_CONTROLS_EVAL,
+    COLD_OP_VIDEO_QUALITY_EVAL,
+};
+pub use domain_workspace_ops::{
+    COLD_OP_CONNECTIONS_HOME_EVAL, COLD_OP_PREVIEW_RAIL_EVAL, COLD_OP_WORKSPACE_SPLIT_EVAL,
+    COLD_OP_WORKSPACE_STREAM_TARGET_EVAL,
 };
 
 pub const WASM_ABI_VERSION: u32 = 1;
@@ -720,5 +730,63 @@ mod tests {
             r#"{"op":"can-pipeline-reliable-input","inFlightKinds":["text"],"nextKind":"click","sameScope":true}"#,
         );
         assert_eq!(mm_click["allowed"], false);
+    }
+
+    #[test]
+    fn cold_wave_a4_remote_window_and_workspace_ops_roundtrip() {
+        let audio = call_json(
+            COLD_OP_REMOTE_AUDIO_EVAL,
+            r#"{"op":"command","streaming":true,"desiredEnabled":true,"active":false,"routeChanged":false,"needsInitialStop":false}"#,
+        );
+        assert_eq!(audio["command"], "start");
+
+        let atlas = call_json(
+            COLD_OP_ATLAS_VIEW_EVAL,
+            r#"{"op":"near-square-grid","windowCount":4,"cellW":10,"cellH":12}"#,
+        );
+        assert_eq!(atlas["cols"], 2);
+        assert_eq!(atlas["rows"], 2);
+
+        let touch = call_json(
+            COLD_OP_TOUCH_HOST_CONTROLS_EVAL,
+            r#"{"op":"is-target","videoKind":"android-display"}"#,
+        );
+        assert_eq!(touch["isTarget"], true);
+        let touch_cap = call_json(
+            COLD_OP_TOUCH_HOST_CONTROLS_EVAL,
+            r#"{"op":"is-touch-host-or-target","hostCapabilities":["android-host"]}"#,
+        );
+        assert_eq!(touch_cap["isTouch"], true);
+
+        let vq = call_json(
+            COLD_OP_VIDEO_QUALITY_EVAL,
+            r#"{"op":"resolve-cap-bps","mbps":8.0}"#,
+        );
+        assert_eq!(vq["capBps"], 8_000_000);
+
+        let split = call_json(
+            COLD_OP_WORKSPACE_SPLIT_EVAL,
+            r#"{"op":"set-quad-layout","panes":[{"id":"p1","tabCount":1},{"id":"p2","tabCount":0}],"preferredActiveId":"p2"}"#,
+        );
+        assert_eq!(split["plan"]["activePaneId"], "p1");
+        assert_eq!(split["plan"]["paneIds"], serde_json::json!(["p1"]));
+
+        let st = call_json(
+            COLD_OP_WORKSPACE_STREAM_TARGET_EVAL,
+            r#"{"op":"resolve-target","exactCount":1,"exactOffScreen":true,"canonicalAvailable":true}"#,
+        );
+        assert_eq!(st["action"], "rebind");
+
+        let ch = call_json(
+            COLD_OP_CONNECTIONS_HOME_EVAL,
+            r#"{"op":"host-badge","hasRelayRtcCandidate":false,"tagsLower":"","endpoint":"100.66.1.82:3333"}"#,
+        );
+        assert_eq!(ch["badge"], "Tailscale 线路");
+
+        let pr = call_json(
+            COLD_OP_PREVIEW_RAIL_EVAL,
+            r#"{"op":"clipboard-idempotent-sync","contentHash":"abc","lastAppliedFromHubHash":"abc"}"#,
+        );
+        assert_eq!(pr["action"], "ignore-hub-echo");
     }
 }

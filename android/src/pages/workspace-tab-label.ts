@@ -1,25 +1,35 @@
-import { WORKSPACE_TAB_LABEL_RULES } from './workspace-tab-label.tables.generated';
 // @policy-table
-import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
+import { makeV3Chip } from '@zterm/shared/chips/v3-chip-wasm';
 import type { WorkspaceContent } from '../lib/types';
+import { WORKSPACE_TAB_LABEL_RULES } from './workspace-tab-label.tables.generated';
 
+const evalStreamTarget = makeV3Chip<
+  {
+    readonly op: 'format-compact-tab-label';
+    readonly isNonTui: boolean;
+    readonly ownerName: string;
+    readonly contentTitle: string;
+    readonly fallbackTitle: string;
+  },
+  { readonly label: string }
+>('workspace_stream_target_eval');
 
-const VIRTUAL_DISPLAY_PREFIXES = [
-  '触控扩展屏 · ',
-  '虚拟适配屏 · ',
-  '触控扩展屏 ',
-  '虚拟适配屏 ',
-] as const;
-const SUBTITLE_SEPARATORS = [' · ', ' — ', ' - '] as const;
-
-function stripToAppName(raw: string | undefined): string {
-  let text = (raw ?? '').trim();
-  for (const prefix of VIRTUAL_DISPLAY_PREFIXES) text = text.startsWith(prefix) ? text.slice(prefix.length).trim() : text;
-  for (const sep of SUBTITLE_SEPARATORS) {
-    const idx = text.indexOf(sep);
-    text = idx > 0 ? text.slice(0, idx).trim() : text;
-  }
-  return text;
+function readNonTuiField(
+  content: WorkspaceContent | undefined,
+  field: 'ownerName' | 'title',
+  trimValue: boolean,
+): string {
+  const table: Record<'true' | 'false', { (): string }> = {
+    true: function present() {
+      const record = content as Partial<Record<'ownerName' | 'title', string>>;
+      const raw = record[field] ?? '';
+      const trimTable: Record<'true' | 'false', string> = { true: raw.trim(), false: raw };
+      return trimTable[String(trimValue) as 'true' | 'false'];
+    },
+    false: function absent() { return ''; },
+  };
+  const valid = Boolean(content && content.kind !== 'tui' && field in content);
+  return table[String(valid) as 'true' | 'false']();
 }
 
 export function formatCompactWorkspaceTabLabel(
@@ -27,17 +37,13 @@ export function formatCompactWorkspaceTabLabel(
   fallbackTitle: string,
 ): string {
   const isNonTui = Boolean(content && content.kind !== 'tui');
-  const owner = isNonTui && content && 'ownerName' in content ? (content.ownerName?.trim() ?? '') : '';
-  const { source } = decideWorkspaceExact(WORKSPACE_TAB_LABEL_RULES, {
-    kind: isNonTui ? 'non-tui' : 'tui',
-    hasOwner: Boolean(isNonTui && owner),
-  });
-  const appTitle = source === 'content-title' && content && content.kind !== 'tui'
-    ? stripToAppName(content.title)
-    : '';
-  return source === 'owner'
-    ? (stripToAppName(owner) || owner)
-    : appTitle || stripToAppName(fallbackTitle) || fallbackTitle.trim();
+  return evalStreamTarget({
+    op: 'format-compact-tab-label',
+    isNonTui,
+    ownerName: readNonTuiField(content, 'ownerName', true),
+    contentTitle: readNonTuiField(content, 'title', false),
+    fallbackTitle,
+  }).label;
 }
 
 export { WORKSPACE_TAB_LABEL_RULES };

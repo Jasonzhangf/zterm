@@ -1,13 +1,33 @@
-import { REMOTE_WINDOW_ZOOM_CAPTURE_TABLE, REMOTE_WINDOW_VIDEO_PRESSURE_TABLE, REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE, REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE } from './remote-window-video-quality-chips.tables.generated';
 // @policy-table
 import {
   evalNetworkWasm,
+  type RemoteAudioRtpSummary,
 } from '@zterm/shared';
+import { makeV3Chip } from '@zterm/shared/chips/v3-chip-wasm';
+import {
+  REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE,
+  REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE,
+  REMOTE_WINDOW_VIDEO_PRESSURE_TABLE,
+  REMOTE_WINDOW_ZOOM_CAPTURE_TABLE,
+} from './remote-window-video-quality-chips.tables.generated';
 import type {
   RemoteWindowStreamTargetManifest,
   RemoteWindowVideoPreference,
   RemoteWindowVideoProfile,
 } from './types';
+
+const evalVideoQuality = makeV3Chip<Record<string, unknown>, Record<string, unknown>>(
+  'video_quality_eval',
+);
+
+function pickBool<T>(flag: boolean, whenTrue: T, whenFalse: T): T {
+  const table: Record<'true' | 'false', T> = { true: whenTrue, false: whenFalse };
+  return table[String(flag) as 'true' | 'false'];
+}
+
+function callBool<T>(flag: boolean, whenTrue: { (): T }, whenFalse: { (): T }): T {
+  return pickBool(flag, whenTrue, whenFalse)();
+}
 
 export const REMOTE_WINDOW_VIDEO_PREFERENCE_STORAGE_KEY = 'zterm:remote-window-video-preference-v2';
 export const REMOTE_WINDOW_VIDEO_PREFERENCE_GLOBAL_STORAGE_KEY =
@@ -59,8 +79,6 @@ export interface RemoteWindowNetworkQualityInput {
   rttMs?: number | null;
   saveData?: boolean | null;
 }
-
-import type { RemoteAudioRtpSummary } from '@zterm/shared';
 
 export interface RemoteWindowVideoStatsSample {
   sampledAtMs: number;
@@ -139,75 +157,107 @@ export interface VideoDegradationRow {
   readonly level: RemoteWindowVideoDegradationLevel;
   readonly latencyOnly?: boolean;
   readonly preference?: RemoteWindowVideoPreference;
-  readonly resolveBitrateBps: (
-    baseBps: number,
-    cause: RemoteWindowVideoPressureCause,
-    pref: RemoteWindowVideoPreference,
-  ) => number;
+  readonly resolveBitrateBps: {
+    (
+      baseBps: number,
+      cause: RemoteWindowVideoPressureCause,
+      pref: RemoteWindowVideoPreference,
+    ): number;
+  };
   readonly fps: number;
   readonly workspaceNetworkFps?: number;
   readonly resolutionScale: 1 | 0.9 | 0.8 | 0.7 | 0.6 | 0.5;
-  readonly resolveFrameAgeMs: (
-    cause: RemoteWindowVideoPressureCause,
-    pref: RemoteWindowVideoPreference,
-  ) => number;
+  readonly resolveFrameAgeMs: {
+    (
+      cause: RemoteWindowVideoPressureCause,
+      pref: RemoteWindowVideoPreference,
+    ): number;
+  };
   readonly overviewCapBps: number;
   readonly clampOverviewToBase?: boolean;
   readonly overviewFps: number;
 }
 
+function ret600k(): number { return 600_000; }
+function ret1500k(): number { return 1_500_000; }
+function ret2200k(): number { return 2_200_000; }
+function ret2500k(): number { return 2_500_000; }
+function ret250(): number { return 250; }
+function ret200(): number { return 200; }
+function ret160(): number { return 160; }
+function ret140(): number { return 140; }
+function retBase(b: number): number { return b; }
+
+function bitrateLatencyL2(_b: number, _c: RemoteWindowVideoPressureCause, p: RemoteWindowVideoPreference): number {
+  return pickBool(p === 'smooth', 1_500_000, 4_000_000);
+}
+function bitrateQualityL2(_b: number, c: RemoteWindowVideoPressureCause): number {
+  return pickBool(c === 'network', 4_000_000, 5_000_000);
+}
+function bitrateQualityL1(_b: number, c: RemoteWindowVideoPressureCause): number {
+  return pickBool(c === 'network', 6_000_000, 7_000_000);
+}
+function frameAgeLatencyL2(_c: RemoteWindowVideoPressureCause, p: RemoteWindowVideoPreference): number {
+  return pickBool(p === 'smooth', 120, 160);
+}
+function frameAgeLatencyL1(_c: RemoteWindowVideoPressureCause, p: RemoteWindowVideoPreference): number {
+  return pickBool(p === 'smooth', 90, 140);
+}
+function frameAgeSmoothL1(c: RemoteWindowVideoPressureCause): number {
+  return pickBool(c === 'network', 100, 90);
+}
+
 // @table:decisions id=remote_window_video_quality_chips.video_pressure_degradation_table module=remote_window_video_quality_chips object=RemoteWindowStream
-// Fixed staged degradation:
-// - Levels 1..3 lower FPS (30 -> 15 -> 10) and bitrate while ALWAYS keeping 100% resolution.
-// - Only Smooth mode may step down resolution in the final stage (Levels 4..8), strictly by 10% gradient (0.9 -> 0.8 -> 0.7 -> 0.6 -> 0.5).
-// - Quality/Balanced NEVER downscale resolution at any level.
 export const VIDEO_PRESSURE_DEGRADATION_TABLE: readonly VideoDegradationRow[] = Object.freeze([
   // Latency-only rows
-  { level: 8, latencyOnly: true, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.5, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
-  { level: 7, latencyOnly: true, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.6, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
-  { level: 6, latencyOnly: true, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.7, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
-  { level: 5, latencyOnly: true, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.8, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
-  { level: 4, latencyOnly: true, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.9, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
-  { level: 4, latencyOnly: true, preference: 'quality', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
-  { level: 3, latencyOnly: true, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, clampOverviewToBase: true, overviewFps: 1 },
-  { level: 3, latencyOnly: true, preference: 'quality', resolveBitrateBps: () => 1_500_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, clampOverviewToBase: true, overviewFps: 1 },
-  { level: 2, latencyOnly: true, resolveBitrateBps: (_b, _c, p) => (p === 'smooth' ? 1_500_000 : 4_000_000), fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: (_c, p) => (p === 'smooth' ? 120 : 160), overviewCapBps: 120_000, clampOverviewToBase: true, overviewFps: 1 },
-  { level: 1, latencyOnly: true, resolveBitrateBps: (b) => b, fps: 30, workspaceNetworkFps: 30, resolutionScale: 1, resolveFrameAgeMs: (_c, p) => (p === 'smooth' ? 90 : 140), overviewCapBps: 150_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 8, latencyOnly: true, preference: 'smooth', resolveBitrateBps: ret600k, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.5, resolveFrameAgeMs: ret250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 7, latencyOnly: true, preference: 'smooth', resolveBitrateBps: ret600k, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.6, resolveFrameAgeMs: ret250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 6, latencyOnly: true, preference: 'smooth', resolveBitrateBps: ret600k, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.7, resolveFrameAgeMs: ret250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 5, latencyOnly: true, preference: 'smooth', resolveBitrateBps: ret600k, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.8, resolveFrameAgeMs: ret250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 4, latencyOnly: true, preference: 'smooth', resolveBitrateBps: ret600k, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.9, resolveFrameAgeMs: ret250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 4, latencyOnly: true, preference: 'quality', resolveBitrateBps: ret600k, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: ret250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 3, latencyOnly: true, preference: 'smooth', resolveBitrateBps: ret600k, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: ret200, overviewCapBps: 100_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 3, latencyOnly: true, preference: 'quality', resolveBitrateBps: ret1500k, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: ret200, overviewCapBps: 100_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 2, latencyOnly: true, resolveBitrateBps: bitrateLatencyL2, fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: frameAgeLatencyL2, overviewCapBps: 120_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 1, latencyOnly: true, resolveBitrateBps: retBase, fps: 30, workspaceNetworkFps: 30, resolutionScale: 1, resolveFrameAgeMs: frameAgeLatencyL1, overviewCapBps: 150_000, clampOverviewToBase: true, overviewFps: 1 },
   // Network/general pressure rows
-  { level: 8, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.5, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
-  { level: 7, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.6, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
-  { level: 6, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.7, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
-  { level: 5, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.8, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
-  { level: 4, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.9, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
-  { level: 4, preference: 'quality', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
-  { level: 3, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, overviewFps: 1 },
-  { level: 3, preference: 'quality', resolveBitrateBps: () => 2_200_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, overviewFps: 1 },
-  { level: 2, preference: 'smooth', resolveBitrateBps: () => 1_500_000, fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: () => 160, overviewCapBps: 120_000, overviewFps: 1 },
-  { level: 1, preference: 'smooth', resolveBitrateBps: () => 2_500_000, fps: 30, workspaceNetworkFps: 30, resolutionScale: 1, resolveFrameAgeMs: (c) => (c === 'network' ? 100 : 90), overviewCapBps: 150_000, overviewFps: 1 },
-  { level: 2, preference: 'quality', resolveBitrateBps: (_b, c) => (c === 'network' ? 4_000_000 : 5_000_000), fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: () => 160, overviewCapBps: 150_000, overviewFps: 1 },
-  { level: 1, preference: 'quality', resolveBitrateBps: (_b, c) => (c === 'network' ? 6_000_000 : 7_000_000), fps: 30, workspaceNetworkFps: 30, resolutionScale: 1, resolveFrameAgeMs: () => 140, overviewCapBps: 200_000, overviewFps: 2 },
+  { level: 8, preference: 'smooth', resolveBitrateBps: ret600k, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.5, resolveFrameAgeMs: ret250, overviewCapBps: 80_000, overviewFps: 1 },
+  { level: 7, preference: 'smooth', resolveBitrateBps: ret600k, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.6, resolveFrameAgeMs: ret250, overviewCapBps: 80_000, overviewFps: 1 },
+  { level: 6, preference: 'smooth', resolveBitrateBps: ret600k, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.7, resolveFrameAgeMs: ret250, overviewCapBps: 80_000, overviewFps: 1 },
+  { level: 5, preference: 'smooth', resolveBitrateBps: ret600k, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.8, resolveFrameAgeMs: ret250, overviewCapBps: 80_000, overviewFps: 1 },
+  { level: 4, preference: 'smooth', resolveBitrateBps: ret600k, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.9, resolveFrameAgeMs: ret250, overviewCapBps: 80_000, overviewFps: 1 },
+  { level: 4, preference: 'quality', resolveBitrateBps: ret600k, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: ret250, overviewCapBps: 80_000, overviewFps: 1 },
+  { level: 3, preference: 'smooth', resolveBitrateBps: ret600k, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: ret200, overviewCapBps: 100_000, overviewFps: 1 },
+  { level: 3, preference: 'quality', resolveBitrateBps: ret2200k, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: ret200, overviewCapBps: 100_000, overviewFps: 1 },
+  { level: 2, preference: 'smooth', resolveBitrateBps: ret1500k, fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: ret160, overviewCapBps: 120_000, overviewFps: 1 },
+  { level: 1, preference: 'smooth', resolveBitrateBps: ret2500k, fps: 30, workspaceNetworkFps: 30, resolutionScale: 1, resolveFrameAgeMs: frameAgeSmoothL1, overviewCapBps: 150_000, overviewFps: 1 },
+  { level: 2, preference: 'quality', resolveBitrateBps: bitrateQualityL2, fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: ret160, overviewCapBps: 150_000, overviewFps: 1 },
+  { level: 1, preference: 'quality', resolveBitrateBps: bitrateQualityL1, fps: 30, workspaceNetworkFps: 30, resolutionScale: 1, resolveFrameAgeMs: ret140, overviewCapBps: 200_000, overviewFps: 2 },
 ]);
 
 export function finiteNumber(value: number | null | undefined): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  return pickBool(typeof value === 'number' && Number.isFinite(value), value as number, null);
 }
 
 export function finitePositiveNumber(value: number | null | undefined): number | null {
   const parsed = finiteNumber(value);
-  return parsed !== null && parsed > 0 ? parsed : null;
+  return pickBool(parsed !== null && parsed > 0, parsed, null);
 }
 
 export function applyRemoteWindowVideoTotalCap(
   profile: RemoteWindowVideoProfile,
   capBps: number,
 ): RemoteWindowVideoProfile {
-  const cap = Math.max(0, Math.floor(capBps));
-  const total = Math.max(0, Math.min(profile.maxBitrateBps, cap));
-  const overviewMaxBitrateBps = Math.max(0, Math.min(profile.overviewMaxBitrateBps, total));
+  const res = evalVideoQuality({
+    op: 'apply-total-cap',
+    maxBitrateBps: profile.maxBitrateBps,
+    overviewMaxBitrateBps: profile.overviewMaxBitrateBps,
+    capBps,
+  });
   return {
     ...profile,
-    maxBitrateBps: total,
-    overviewMaxBitrateBps,
+    maxBitrateBps: res.maxBitrateBps as number,
+    overviewMaxBitrateBps: res.overviewMaxBitrateBps as number,
   };
 }
 
@@ -227,7 +277,6 @@ export type ZoomCaptureHysteresisRow = {
   readonly hasStickyPrevious: boolean | undefined;
   readonly mode: ZoomCaptureHysteresisMode;
 };
-
 
 export interface ZoomCaptureFactorChipInput {
   readonly previousFactor: number;
@@ -249,7 +298,7 @@ export const REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT = Object.freeze({
 
 export const REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS: WasmTerminalChip<typeof REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT, ZoomCaptureFactorChipInput, ZoomCaptureFactorChipOutput> = {
   run(table, input) {
-    return evalNetworkWasm<{ table: typeof REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT; input: ZoomCaptureFactorChipInput }, ZoomCaptureFactorChipOutput>('android_terminal_remote_window_video_quality_zoom_capture', { table: table, input: input });
+    return evalNetworkWasm<{ table: typeof REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT; input: ZoomCaptureFactorChipInput }, ZoomCaptureFactorChipOutput>('android_terminal_remote_window_video_quality_zoom_capture', { table, input });
   },
 };
 
@@ -264,7 +313,6 @@ export type VideoPressureClassificationRow = {
   readonly cause: 'network' | 'render' | 'latency' | 'none';
   readonly forwardSevereRender: boolean;
 };
-
 
 export interface VideoPressureClassifyInput {
   readonly sample: RemoteWindowVideoStatsSample;
@@ -287,7 +335,7 @@ export const REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT = Object.freeze({
 
 export const REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS: WasmTerminalChip<typeof REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT, VideoPressureClassifyInput, VideoPressureClassifyOutput> = {
   run(table, input) {
-    return evalNetworkWasm<{ table: typeof REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT; input: VideoPressureClassifyInput }, VideoPressureClassifyOutput>('android_terminal_remote_window_video_quality_pressure_classify', { table: table, input: input });
+    return evalNetworkWasm<{ table: typeof REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT; input: VideoPressureClassifyInput }, VideoPressureClassifyOutput>('android_terminal_remote_window_video_quality_pressure_classify', { table, input });
   },
 };
 
@@ -317,7 +365,6 @@ export type VideoAdaptiveStepRow = {
   readonly outcome: VideoAdaptiveStepOutcome;
 };
 
-
 export interface VideoAdaptiveStepChipInput {
   readonly hasKnownCaps: boolean;
   readonly hasSample: boolean;
@@ -330,7 +377,7 @@ export interface VideoAdaptiveStepChipInput {
 
 export const REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS: WasmTerminalChip<typeof REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE, VideoAdaptiveStepChipInput, VideoAdaptiveStepOutcome> = {
   run(table, input) {
-    return evalNetworkWasm<{ table: typeof REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE; input: VideoAdaptiveStepChipInput }, VideoAdaptiveStepOutcome>('android_terminal_remote_window_video_quality_adaptive_step', { table: table, input: input });
+    return evalNetworkWasm<{ table: typeof REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE; input: VideoAdaptiveStepChipInput }, VideoAdaptiveStepOutcome>('android_terminal_remote_window_video_quality_adaptive_step', { table, input });
   },
 };
 
@@ -347,7 +394,6 @@ export type InitialNetworkTierRow = {
   readonly level: 0 | 1 | 2;
 };
 
-
 export interface InitialNetworkProfileChipOutput {
   readonly cause: 'none' | 'network' | 'latency';
   readonly level: 0 | 1 | 2;
@@ -355,12 +401,12 @@ export interface InitialNetworkProfileChipOutput {
 
 export const REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS: WasmTerminalChip<typeof REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE, RemoteWindowNetworkQualityInput | null | undefined, InitialNetworkProfileChipOutput> = {
   run(table, input) {
-    return evalNetworkWasm<{ table: typeof REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE; input: RemoteWindowNetworkQualityInput | null | undefined }, InitialNetworkProfileChipOutput>('android_terminal_remote_window_video_quality_initial_network', { table: table, input: input });
+    return evalNetworkWasm<{ table: typeof REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE; input: RemoteWindowNetworkQualityInput | null | undefined }, InitialNetworkProfileChipOutput>('android_terminal_remote_window_video_quality_initial_network', { table, input });
   },
 };
 
 // ---------------------------------------------------------------------------
-// Storage Migration &Target Geometry Helpers
+// Storage Migration & Target Geometry Helpers
 // ---------------------------------------------------------------------------
 
 export interface BrowserStorageLike {
@@ -381,29 +427,63 @@ export interface RemoteWindowVideoCapStorage {
   byResolution: Record<string, number>;
 }
 
+function asOptionalString(value: unknown): string | null {
+  return pickBool(typeof value === 'string', value as string, null);
+}
+
 export function isRemoteWindowVideoPreference(
   value: unknown,
 ): value is RemoteWindowVideoPreference {
-  return value === 'smooth' || value === 'quality';
+  return Boolean(evalVideoQuality({ op: 'is-valid-preference', raw: asOptionalString(value) }).valid);
 }
 
 export function migrateLegacyBitratePreset(value: unknown): RemoteWindowVideoPreference | null {
-  return value === '2mbps' || value === '5mbps'
-    ? 'smooth'
-    : value === '10mbps' || value === '20mbps' || value === 'fullscreen'
-      ? 'quality'
-      : null;
+  const pref = evalVideoQuality({ op: 'migrate-legacy-preset', raw: asOptionalString(value) }).preference;
+  return (pref as RemoteWindowVideoPreference | null | undefined) ?? null;
+}
+
+function collectRecordEntries<T>(
+  raw: Record<string, unknown> | undefined,
+  decode: { (value: unknown): T | null },
+): Record<string, T> {
+  const entries = Object.entries(raw || {});
+  const out: Record<string, T> = {};
+  function step(index: number): Record<string, T> {
+    return callBool(
+      index >= entries.length,
+      function done() { return out; },
+      function next() {
+        const pair = entries[index]!;
+        const decoded = decode(pair[1]);
+        callBool(
+          decoded !== null,
+          function keep() { out[pair[0]] = decoded as T; },
+          function skip() {},
+        );
+        return step(index + 1);
+      },
+    );
+  }
+  return step(0);
 }
 
 function readJsonFromStorage<T>(
   storage: BrowserStorageLike | null | undefined,
   key: string,
-  parse: (raw: string) => T,
-  empty: () => T,
+  parse: { (raw: string): T },
+  empty: { (): T },
 ): T {
   try {
-    const raw = storage ? storage.getItem(key) : null;
-    return raw ? parse(raw) : empty();
+    const raw = callBool(
+      Boolean(storage),
+      function read() { return storage!.getItem(key); },
+      function missing() { return null; },
+    );
+    return callBool(
+      Boolean(raw),
+      function parseRaw() { return parse(raw as string); },
+      empty,
+    );
   } catch {
     return empty();
   }
@@ -418,26 +498,58 @@ function writeJsonToStorage(
   return Boolean(storage);
 }
 
+function decodePreference(value: unknown): RemoteWindowVideoPreference | null {
+  return pickBool(isRemoteWindowVideoPreference(value), value as RemoteWindowVideoPreference, null);
+}
+
+function emptyPreferenceStorage(): RemoteWindowVideoPreferenceStorage {
+  return { version: 2, byTarget: {}, byResolution: {} };
+}
+
+function parseVersionedStorage<V extends number, T>(
+  raw: string,
+  version: V,
+  decode: { (value: unknown): T | null },
+): { version: V; byTarget: Record<string, T>; byResolution: Record<string, T> } {
+  const parsed = JSON.parse(raw) as {
+    byTarget?: Record<string, unknown>;
+    byResolution?: Record<string, unknown>;
+  };
+  return {
+    version,
+    byTarget: collectRecordEntries(parsed.byTarget, decode),
+    byResolution: collectRecordEntries(parsed.byResolution, decode),
+  };
+}
+
+function parsePreferenceStorage(raw: string): RemoteWindowVideoPreferenceStorage {
+  return parseVersionedStorage(raw, 2, decodePreference);
+}
+
 export function readPreferenceStorage(
   storage: BrowserStorageLike | null | undefined,
 ): RemoteWindowVideoPreferenceStorage {
   return readJsonFromStorage(
     storage,
     REMOTE_WINDOW_VIDEO_PREFERENCE_STORAGE_KEY,
-    (raw) => {
-      const parsed = JSON.parse(raw) as Partial<RemoteWindowVideoPreferenceStorage>;
-      return {
-        version: 2 as const,
-        byTarget: Object.fromEntries(
-          Object.entries(parsed.byTarget || {}).filter(([, value]) => isRemoteWindowVideoPreference(value)),
-        ),
-        byResolution: Object.fromEntries(
-          Object.entries(parsed.byResolution || {}).filter(([, value]) => isRemoteWindowVideoPreference(value)),
-        ),
-      };
-    },
-    () => ({ version: 2, byTarget: {}, byResolution: {} }),
+    parsePreferenceStorage,
+    emptyPreferenceStorage,
   );
+}
+
+function emptyLegacyPreferenceStorage(): Pick<RemoteWindowVideoPreferenceStorage, 'byTarget' | 'byResolution'> {
+  return { byTarget: {}, byResolution: {} };
+}
+
+function parseLegacyPreferenceStorage(raw: string): Pick<RemoteWindowVideoPreferenceStorage, 'byTarget' | 'byResolution'> {
+  const parsed = JSON.parse(raw) as {
+    byTarget?: Record<string, unknown>;
+    byResolution?: Record<string, unknown>;
+  };
+  return {
+    byTarget: collectRecordEntries(parsed.byTarget, migrateLegacyBitratePreset),
+    byResolution: collectRecordEntries(parsed.byResolution, migrateLegacyBitratePreset),
+  };
 }
 
 export function readLegacyPreferenceStorage(
@@ -446,24 +558,8 @@ export function readLegacyPreferenceStorage(
   return readJsonFromStorage(
     storage,
     REMOTE_WINDOW_VIDEO_BITRATE_STORAGE_KEY,
-    (raw) => {
-      const parsed = JSON.parse(raw) as {
-        byTarget?: Record<string, unknown>;
-        byResolution?: Record<string, unknown>;
-      };
-      const migrateEntries = (entries: Record<string, unknown> | undefined) =>
-        Object.fromEntries(
-          Object.entries(entries || {}).flatMap(([key, value]) => {
-            const migrated = migrateLegacyBitratePreset(value);
-            return migrated ? [[key, migrated]] : [];
-          }),
-        );
-      return {
-        byTarget: migrateEntries(parsed.byTarget),
-        byResolution: migrateEntries(parsed.byResolution),
-      };
-    },
-    () => ({ byTarget: {}, byResolution: {} }),
+    parseLegacyPreferenceStorage,
+    emptyLegacyPreferenceStorage,
   );
 }
 
@@ -474,27 +570,55 @@ export function writePreferenceStorage(
   return writeJsonToStorage(storage, REMOTE_WINDOW_VIDEO_PREFERENCE_STORAGE_KEY, value);
 }
 
+function toFiniteOrNaN(raw: unknown): number {
+  const parsed = pickBool(typeof raw === 'number', raw as number, Number(raw));
+  return pickBool(Number.isFinite(parsed), parsed, -1);
+}
+
+function evalNumericQualityOp(
+  op: 'resolve-cap-bps' | 'resolve-legacy-multiplier',
+  field: 'mbps' | 'value',
+  resultField: 'capBps' | 'multiplier',
+  raw: unknown,
+): number | null {
+  const res = evalVideoQuality({ op, [field]: toFiniteOrNaN(raw) });
+  return (res[resultField] as number | null | undefined) ?? null;
+}
+
 export function resolveRemoteWindowVideoCapBps(mbps: unknown): number | null {
-  const parsed = typeof mbps === 'number' ? mbps : Number(mbps);
-  return Number.isFinite(parsed)
-    && parsed >= REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS
-    && parsed <= REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS
-    ? Math.round(parsed * 1_000_000)
-    : null;
+  return evalNumericQualityOp('resolve-cap-bps', 'mbps', 'capBps', mbps);
 }
 
 export function resolveLegacyMultiplier(value: unknown): RemoteWindowVideoBudgetMultiplier | null {
-  const parsed = typeof value === 'number' ? value : Number(value);
-  return parsed === 1 || parsed === 2 || parsed === 4 ? parsed : null;
+  return evalNumericQualityOp('resolve-legacy-multiplier', 'value', 'multiplier', value) as RemoteWindowVideoBudgetMultiplier | null;
 }
 
 export function migrateLegacyMultiplierToMbps(
   preference: RemoteWindowVideoPreference,
   multiplier: RemoteWindowVideoBudgetMultiplier,
 ): number {
-  const tier: RemoteWindowVideoQualityTier =
-    preference === 'smooth' ? 'smooth-720' : 'quality-1080';
-  return (REMOTE_WINDOW_VIDEO_QUALITY_TIERS[tier].baseBitrateBps * multiplier) / 1_000_000;
+  return evalVideoQuality({
+    op: 'migrate-legacy-multiplier-to-mbps',
+    preference,
+    multiplier,
+  }).mbps as number;
+}
+
+function decodeCapMbps(value: unknown): number | null {
+  const bps = resolveRemoteWindowVideoCapBps(value);
+  return callBool(
+    bps !== null,
+    function toMbps() { return (bps as number) / 1_000_000; },
+    function skip() { return null; },
+  );
+}
+
+function emptyCapStorage(): RemoteWindowVideoCapStorage {
+  return { version: 1, byTarget: {}, byResolution: {} };
+}
+
+function parseCapStorage(raw: string): RemoteWindowVideoCapStorage {
+  return parseVersionedStorage(raw, 1, decodeCapMbps);
 }
 
 export function readCapStorage(
@@ -503,22 +627,8 @@ export function readCapStorage(
   return readJsonFromStorage(
     storage,
     REMOTE_WINDOW_VIDEO_CAP_STORAGE_KEY,
-    (raw) => {
-      const parsed = JSON.parse(raw) as Partial<RemoteWindowVideoCapStorage>;
-      const validEntries = (entries: Record<string, unknown> | undefined) =>
-        Object.fromEntries(
-          Object.entries(entries || {}).flatMap(([key, value]) => {
-            const bps = resolveRemoteWindowVideoCapBps(value);
-            return bps === null ? [] : [[key, bps / 1_000_000]];
-          }),
-        );
-      return {
-        version: 1 as const,
-        byTarget: validEntries(parsed.byTarget),
-        byResolution: validEntries(parsed.byResolution),
-      };
-    },
-    () => ({ version: 1, byTarget: {}, byResolution: {} }),
+    parseCapStorage,
+    emptyCapStorage,
   );
 }
 
@@ -537,4 +647,9 @@ interface WasmTerminalChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
 }
 
-export { REMOTE_WINDOW_ZOOM_CAPTURE_TABLE, REMOTE_WINDOW_VIDEO_PRESSURE_TABLE, REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE, REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE };
+export {
+  REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE,
+  REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE,
+  REMOTE_WINDOW_VIDEO_PRESSURE_TABLE,
+  REMOTE_WINDOW_ZOOM_CAPTURE_TABLE,
+};

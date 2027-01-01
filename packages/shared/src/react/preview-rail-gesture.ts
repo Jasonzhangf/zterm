@@ -1,6 +1,6 @@
 import { OVERSCROLL_RULES } from './preview-rail-gesture.tables.generated';
 // @policy-table
-import { decideWorkspaceOrdered } from '../workspace/workspace-policy-wasm';
+import { makeV3Chip } from '../chips/v3-chip-wasm.js';
 
 export const PREVIEW_RAIL_LONG_PRESS_MS = 380;
 export const PREVIEW_RAIL_LONG_PRESS_MOVE_SLOP_PX = 8;
@@ -19,6 +19,16 @@ export interface OverscrollRuleRow {
   readonly edge: PreviewRailOverscrollEdge;
 }
 
+const evalPreviewRailChip = makeV3Chip<
+  Record<string, unknown>,
+  Record<string, unknown>
+>('preview_rail_eval');
+
+const OVERSCROLL_WIRE_TO_EDGE: Readonly<Record<string, PreviewRailOverscrollEdge>> = {
+  start: 'start',
+  end: 'end',
+  none: null,
+};
 
 export function resolvePreviewRailOverscroll(facts: {
   atStart: boolean;
@@ -31,27 +41,19 @@ export function resolvePreviewRailOverscroll(facts: {
   readonly pullPx: number;
   readonly armed: boolean;
 } {
-  const { atStart, atEnd, startedAtEdge = true, deltaPrimaryPx, deltaCrossPx } = facts;
-  const absPrimary = Math.abs(deltaPrimaryPx);
-  const absCross = Math.abs(deltaCrossPx);
-  const dominantPrimary = absPrimary > PREVIEW_RAIL_OVERSCROLL_DEADZONE_PX && absPrimary >= absCross * 1.6;
-  const pullingPositive = deltaPrimaryPx > 0;
-  const { edge } = decideWorkspaceOrdered(OVERSCROLL_RULES, {
-    startedAtEdge,
-    dominantPrimary,
-    atStart,
-    atEnd,
-    pullingPositive,
-  });
-  const effectiveDelta = Math.max(0, absPrimary - PREVIEW_RAIL_OVERSCROLL_DEADZONE_PX);
-  const rawPull = Math.min(PREVIEW_RAIL_OVERSCROLL_MAX_PULL_PX, effectiveDelta * 0.42);
-  return edge
-    ? {
-        edge,
-        pullPx: rawPull,
-        armed: rawPull >= PREVIEW_RAIL_OVERSCROLL_ARM_PX,
-      }
-    : { edge: null, pullPx: 0, armed: false };
+  const out = evalPreviewRailChip({
+    op: 'overscroll',
+    atStart: Boolean(facts.atStart),
+    atEnd: Boolean(facts.atEnd),
+    startedAtEdge: facts.startedAtEdge ?? true,
+    deltaPrimaryPx: facts.deltaPrimaryPx,
+    deltaCrossPx: facts.deltaCrossPx,
+  }) as { edge: string; pullPx: number; armed: boolean };
+  return {
+    edge: OVERSCROLL_WIRE_TO_EDGE[out.edge] ?? null,
+    pullPx: out.pullPx,
+    armed: out.armed,
+  };
 }
 
 export function resolvePreviewRailReorderTarget(params: {
@@ -60,10 +62,18 @@ export function resolvePreviewRailReorderTarget(params: {
   pointerTrackOffsetPx: number;
   fromIndex: number;
 }): number {
-  const { itemCount, stepPx, pointerTrackOffsetPx, fromIndex } = params;
-  return itemCount <= 1 || stepPx <= 0 || !Number.isFinite(pointerTrackOffsetPx)
-    ? Math.max(0, Math.min(Math.max(0, itemCount - 1), fromIndex))
-    : Math.max(0, Math.min(itemCount - 1, Math.floor(pointerTrackOffsetPx / stepPx)));
+  const out = evalPreviewRailChip({
+    op: 'reorder-target',
+    itemCount: params.itemCount,
+    stepPx: params.stepPx,
+    pointerTrackOffsetPx: params.pointerTrackOffsetPx,
+    fromIndex: params.fromIndex,
+  }) as { targetIndex: number };
+  return out.targetIndex;
+}
+
+function getItemId<T extends { id: string }>(item: T): string {
+  return item.id;
 }
 
 export function reorderArrayItemById<T extends { id: string }>(
@@ -71,16 +81,21 @@ export function reorderArrayItemById<T extends { id: string }>(
   fromId: string,
   toId: string,
 ): T[] {
-  const fromIndex = items.findIndex((item) => item.id === fromId);
-  const toIndex = items.findIndex((item) => item.id === toId);
-  const canMove = fromId !== toId
-    && fromIndex >= 0
-    && toIndex >= 0
-    && fromIndex !== toIndex;
-  const next = [...items];
-  const [moved] = canMove ? next.splice(fromIndex, 1) : [];
-  moved ? next.splice(toIndex, 0, moved) : undefined;
-  return canMove && moved ? next : [...items];
+  const byId = new Map<string, T>();
+  function indexItem(item: T): void {
+    byId.set(item.id, item);
+  }
+  items.forEach(indexItem);
+  const out = evalPreviewRailChip({
+    op: 'reorder-ids',
+    items: Array.from(items, getItemId),
+    fromId,
+    toId,
+  }) as { items: string[] };
+  function lookupItem(id: string): T {
+    return byId.get(id)!;
+  }
+  return Array.from(out.items, lookupItem);
 }
 
 export { OVERSCROLL_RULES };

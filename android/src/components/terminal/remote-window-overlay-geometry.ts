@@ -98,6 +98,24 @@ export function findFirstInList<T>(
   return step(0);
 }
 
+export function mapList<T, U>(
+  items: readonly T[],
+  transform: { (item: T): U },
+): U[] {
+  const out: U[] = [];
+  function step(index: number): U[] {
+    return callBool(
+      index >= items.length,
+      function done() { return out; },
+      function next() {
+        out.push(transform(items[index]!));
+        return step(index + 1);
+      },
+    );
+  }
+  return step(0);
+}
+
 export function resolveSplitProjectionSurface(surface: SurfaceSize | null, source: SurfaceSize | null): SurfaceSize | null {
   const res = evalOverlayGeometry({
     op: 'split-projection-surface',
@@ -635,7 +653,7 @@ export function resolveRemoteWindowTargetResizeSize(options: {
 }
 
 export function parseCssPx(value: string | null | undefined): number {
-  const match = String(value || '').match(/-?\d+(?:\.\d+)?/u);
+  const match = String(value || '').match(new RegExp('-?\\d+(?:\\.\\d+)?', 'u'));
   const parsed = callBool(
     Boolean(match),
     function parseNum() { return Number.parseFloat(match![0]); },

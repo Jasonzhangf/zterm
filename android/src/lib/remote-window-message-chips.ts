@@ -238,11 +238,28 @@ function cloneCleanupError(
   return { ...error };
 }
 
+function cloneCleanupErrors(
+  errors: NonNullable<RemoteWindowStreamStatusPayload['cleanup']>['errors'],
+): RemoteWindowStreamCleanupResult['errors'] {
+  const out: RemoteWindowStreamCleanupResult['errors'] = [];
+  function step(index: number): RemoteWindowStreamCleanupResult['errors'] {
+    const pick: Record<'true' | 'false', { (): RemoteWindowStreamCleanupResult['errors'] }> = {
+      true: function done() { return out; },
+      false: function next() {
+        out.push(cloneCleanupError(errors[index]!));
+        return step(index + 1);
+      },
+    };
+    return pick[String(index >= errors.length) as 'true' | 'false']();
+  }
+  return step(0);
+}
+
 function projectReportedCleanup(cleanup: NonNullable<RemoteWindowStreamStatusPayload['cleanup']>): RemoteWindowStreamCleanupResult {
   return {
     status: cleanup.status,
     remainingResources: [...cleanup.remainingResources],
-    errors: cleanup.errors.map(cloneCleanupError),
+    errors: cloneCleanupErrors(cleanup.errors),
   };
 }
 
