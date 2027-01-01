@@ -537,4 +537,29 @@ describe('wrapSessionPayloadForTargetMuxRuntime', () => {
       },
     });
   });
+
+  it('passes mux-target-message File Hub requests through even when no terminal mux channel is open', () => {
+    const store = createSessionTransportRuntimeStore();
+    upsertSessionTransportRuntime(store, 'control-1', makeHost({ sessionName: '__zterm_stream_control__' }));
+    const targetKey = getSessionTransportRuntime(store, 'control-1')!.targetKey;
+    const targetSocket = makeSocket('target-terminal');
+    setTargetTerminalTransport(store, targetKey, targetSocket as any);
+    setSessionTargetTerminalMuxReady(store, 'control-1', true);
+
+    const frame = {
+      type: 'mux-target-message',
+      payload: {
+        message: {
+          type: 'file-list-request',
+          payload: { requestId: 'r1', path: '/hub/share' },
+        },
+      },
+    };
+    expect(unwrap(wrapSessionPayloadForTargetMuxRuntime({
+      store,
+      sessionId: 'control-1',
+      ws: targetSocket as any,
+      data: JSON.stringify(frame),
+    }))).toEqual(frame);
+  });
 });

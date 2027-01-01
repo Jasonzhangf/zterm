@@ -610,4 +610,53 @@ describe('FileHubDrawer (Quick File Hub)', () => {
     });
     expect(uploadedTargets).toHaveLength(1);
   });
+
+  it('fails fast on file-list-error and surfaces error text when both manifest and share listing fail', async () => {
+    const listeners = new Set<(msg: Record<string, unknown>) => void>();
+    const transport: FileHubTransportPort = {
+      prepareHostSession: vi.fn(async () => 'stream-t2s'),
+      subscribeFileTransferMessages: (handler) => {
+        listeners.add(handler);
+        return () => listeners.delete(handler);
+      },
+      sendMessage: vi.fn((_sessionId, msg) => {
+        const msgType = String(msg.type);
+        const payload = (msg.payload ?? {}) as Record<string, unknown>;
+        const reqId = String(payload.requestId ?? '');
+        if (msgType === 'file-list-request') {
+          queueMicrotask(() => {
+            for (const h of listeners) {
+              h({
+                type: 'file-list-error',
+                payload: { requestId: reqId, error: 'permission denied' },
+              });
+            }
+          });
+        } else if (msgType === 'file-download-request') {
+          queueMicrotask(() => {
+            for (const h of listeners) {
+              h({
+                type: 'file-download-error',
+                payload: { requestId: reqId, error: 'manifest missing' },
+              });
+            }
+          });
+        }
+        return true;
+      }),
+    };
+
+    render(
+      <FileHubDrawer
+        open
+        hosts={[makeHost('t2s', 't2s', '100.77.11.8')]}
+        transport={transport}
+        onClose={() => undefined}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/permission denied/)).toBeTruthy();
+    }, { timeout: 2000 });
+  });
 });
