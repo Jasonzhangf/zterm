@@ -24,11 +24,6 @@
       "total": 1,
       "ifElseSwitch": 1
     },
-    "android/src/components/terminal-view-policy.ts": {
-      "total": 3,
-      "ternary": 1,
-      "closure": 2
-    },
     "android/src/components/terminal/remote-window-bottom-docks-policy.ts": {
       "total": 32,
       "ternary": 22,
@@ -62,16 +57,6 @@
       "total": 7,
       "closure": 7
     },
-    "android/src/components/terminal/terminal-quickbar-policy.ts": {
-      "total": 7,
-      "ternary": 2,
-      "closure": 5
-    },
-    "android/src/components/tmux/tmux-session-picker-policy.ts": {
-      "total": 10,
-      "ternary": 4,
-      "closure": 6
-    },
     "android/src/contexts/session-lifecycle-policy-chips.ts": {
       "total": 18,
       "ternary": 4,
@@ -88,21 +73,10 @@
       "ternary": 5,
       "closure": 8
     },
-    "android/src/lib/android-connection-service-chips.ts": {
-      "total": 1,
-      "closure": 1
-    },
     "android/src/lib/control-center/client-control-center.ts": {
       "total": 31,
       "ternary": 15,
       "closure": 16
-    },
-    "android/src/lib/foreground-resume-telemetry.ts": {
-      "total": 54,
-      "ifElseSwitch": 2,
-      "ternary": 39,
-      "closure": 11,
-      "callbackLookup": 2
     },
     "android/src/lib/harmony-drop-bridge.ts": {
       "total": 37,
@@ -155,20 +129,11 @@
       "closure": 60,
       "callbackLookup": 7
     },
-    "android/src/lib/terminal-layout-profile.ts": {
-      "total": 2,
-      "ternary": 2
-    },
     "android/src/lib/workspace-split-tree.ts": {
       "total": 42,
       "ternary": 18,
       "closure": 14,
       "callbackLookup": 10
-    },
-    "android/src/live-tui-runtime-chips.ts": {
-      "total": 13,
-      "ternary": 3,
-      "closure": 10
     },
     "android/src/pages/connections-page-helpers.tsx": {
       "total": 61,
@@ -180,14 +145,6 @@
       "total": 8,
       "ternary": 4,
       "closure": 4
-    },
-    "android/src/pages/terminal-keyboard-viewport-policy.ts": {
-      "total": 5,
-      "closure": 5
-    },
-    "android/src/pages/terminal-page-policy.ts": {
-      "total": 3,
-      "ternary": 3
     },
     "android/src/pages/workspace-stream-target.ts": {
       "total": 56,
@@ -362,12 +319,6 @@
       "closure": 3,
       "callbackLookup": 3
     },
-    "packages/shared/src/connection/traversal/socket-helpers.ts": {
-      "total": 61,
-      "ternary": 25,
-      "closure": 34,
-      "callbackLookup": 2
-    },
     "packages/shared/src/connection/traversal/traversal-socket-chips.ts": {
       "total": 5,
       "ternary": 1,
@@ -477,10 +428,6 @@
       "ternary": 18,
       "closure": 27,
       "callbackLookup": 5
-    },
-    "packages/shared/src/workspace/terminal-layout-profile.ts": {
-      "total": 8,
-      "ternary": 8
     },
     "win/src/windows-workspace-persistence.ts": {
       "total": 35,

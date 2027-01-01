@@ -69,7 +69,7 @@ export interface TerminalFollowScrollGuardInput {
   readonly hasPendingViewportRealign: boolean;
   readonly hostScrollTop: number;
   readonly lastSettledScrollTop: number;
-  readonly consumeIgnoredProgrammaticScroll: () => boolean;
+  readonly consumeIgnoredProgrammaticScroll: { (): boolean };
   readonly isStillAtBottom: boolean;
 }
 
@@ -79,9 +79,36 @@ export interface TerminalFollowScrollGuardOutput {
   readonly pendingBottomTarget: number | null;
 }
 
+function resolveIgnoredProgrammaticScroll(
+  earlyHandled: boolean,
+  consumeIgnoredProgrammaticScroll: { (): boolean },
+): boolean {
+  const table: Record<'true' | 'false', { (): boolean }> = {
+    true: function returnFalse() { return false; },
+    false: consumeIgnoredProgrammaticScroll,
+  };
+  return table[String(earlyHandled) as 'true' | 'false']();
+}
+
 export const TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS: WasmTerminalChip<readonly TerminalFollowScrollGuardRow[], TerminalFollowScrollGuardInput, TerminalFollowScrollGuardOutput> = {
   run(table, input) {
-    return evalNetworkWasm<{ table: readonly TerminalFollowScrollGuardRow[]; input: TerminalFollowScrollGuardInput }, TerminalFollowScrollGuardOutput>('android_terminal_terminal_view_follow_scroll_guard', { table: table, input: (() => { const earlyHandled = input.isReadingMode || input.hasRecentLayoutChange || (input.hasPendingDriftGuard && input.pendingBottomTarget !== null) || input.hasPendingViewportRealign || input.hasPendingDriftGuard; const ignoredProgrammaticScroll = earlyHandled ? false : input.consumeIgnoredProgrammaticScroll(); return { ...input, ignoredProgrammaticScroll }; })() });
+    const earlyHandled =
+      input.isReadingMode
+      || input.hasRecentLayoutChange
+      || (input.hasPendingDriftGuard && input.pendingBottomTarget !== null)
+      || input.hasPendingViewportRealign
+      || input.hasPendingDriftGuard;
+    const ignoredProgrammaticScroll = resolveIgnoredProgrammaticScroll(
+      earlyHandled,
+      input.consumeIgnoredProgrammaticScroll,
+    );
+    return evalNetworkWasm<
+      { table: readonly TerminalFollowScrollGuardRow[]; input: TerminalFollowScrollGuardInput & { readonly ignoredProgrammaticScroll: boolean } },
+      TerminalFollowScrollGuardOutput
+    >('android_terminal_terminal_view_follow_scroll_guard', {
+      table,
+      input: { ...input, ignoredProgrammaticScroll },
+    });
   },
 };
 

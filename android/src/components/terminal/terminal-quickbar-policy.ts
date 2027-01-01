@@ -3,6 +3,7 @@ import { QUICKBAR_SHELL_SURFACE_TABLE, QUICKBAR_DRAFT_SYNC_TABLE, QUICKBAR_SPLIT
 import {
   evalNetworkWasm,
 } from '@zterm/shared';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 
 export const REMOTE_SCREENSHOT_STATUS_LABEL_TABLE: Readonly<Record<string, string>> = Object.freeze({
   capturing: '截图中',
@@ -14,7 +15,10 @@ export const REMOTE_SCREENSHOT_STATUS_LABEL_TABLE: Readonly<Record<string, strin
 });
 
 export function resolveVirtualMicToolLabel(virtualMicActive: boolean, virtualMicPending: boolean): string {
-  return virtualMicActive ? '麦·开' : virtualMicPending ? '麦…' : '麦·关';
+  return evalV3ChipCold<
+    { readonly virtualMicActive: boolean; readonly virtualMicPending: boolean },
+    { readonly label: string }
+  >('terminal_quickbar_mic_label', { virtualMicActive, virtualMicPending }).label;
 }
 
 export type QuickBarShellSurfaceMode =
@@ -58,10 +62,12 @@ export const QUICKBAR_SHELL_SURFACE_CHIPS: WasmTerminalChip<readonly QuickBarShe
   },
 };
 
-export const decideQuickbarShellSurfaceState = (
+export function decideQuickbarShellSurfaceState(
   input: QuickBarShellSurfaceInput,
   table: readonly QuickBarShellSurfaceRow[] = QUICKBAR_SHELL_SURFACE_TABLE,
-): QuickBarShellSurfaceOutput => QUICKBAR_SHELL_SURFACE_CHIPS.run(table, input);
+): QuickBarShellSurfaceOutput {
+  return QUICKBAR_SHELL_SURFACE_CHIPS.run(table, input);
+}
 
 export type QuickBarDraftSyncAction =
   | 'reset-for-session-switch'
@@ -92,10 +98,12 @@ export const QUICKBAR_DRAFT_SYNC_CHIPS: WasmTerminalChip<readonly QuickBarDraftS
   },
 };
 
-export const decideQuickbarDraftSyncPolicy = (
+export function decideQuickbarDraftSyncPolicy(
   input: QuickBarDraftSyncInput,
   table: readonly QuickBarDraftSyncRow[] = QUICKBAR_DRAFT_SYNC_TABLE,
-): QuickBarDraftSyncAction => QUICKBAR_DRAFT_SYNC_CHIPS.run(table, input);
+): QuickBarDraftSyncAction {
+  return QUICKBAR_DRAFT_SYNC_CHIPS.run(table, input);
+}
 
 export type QuickBarSplitToolMode =
   | 'hidden-corner-docked'
@@ -131,10 +139,12 @@ export const QUICKBAR_SPLIT_TOOL_CHIPS: WasmTerminalChip<readonly QuickBarSplitT
   },
 };
 
-export const decideQuickbarSplitToolPlan = (
+export function decideQuickbarSplitToolPlan(
   input: QuickBarSplitToolInput,
   table: readonly QuickBarSplitToolRow[] = QUICKBAR_SPLIT_TOOL_TABLE,
-): QuickBarSplitToolOutput => QUICKBAR_SPLIT_TOOL_CHIPS.run(table, input);
+): QuickBarSplitToolOutput {
+  return QUICKBAR_SPLIT_TOOL_CHIPS.run(table, input);
+}
 
 export type QuickBarFileAttachAction =
   | 'ignore-empty-file'
@@ -162,10 +172,12 @@ export const QUICKBAR_FILE_ATTACH_CHIPS: WasmTerminalChip<readonly QuickBarFileA
   },
 };
 
-export const decideQuickbarFileAttachRoute = (
+export function decideQuickbarFileAttachRoute(
   input: QuickBarFileAttachInput,
   table: readonly QuickBarFileAttachRow[] = QUICKBAR_FILE_ATTACH_TABLE,
-): QuickBarFileAttachAction => QUICKBAR_FILE_ATTACH_CHIPS.run(table, input);
+): QuickBarFileAttachAction {
+  return QUICKBAR_FILE_ATTACH_CHIPS.run(table, input);
+}
 
 export type QuickBarRowLayoutMode =
   | 'landscape-merged-docked'
@@ -205,10 +217,12 @@ export const QUICKBAR_ROW_LAYOUT_CHIPS: WasmTerminalChip<readonly QuickBarRowLay
   },
 };
 
-export const decideQuickbarRowLayoutPlan = (
+export function decideQuickbarRowLayoutPlan(
   input: QuickBarRowLayoutInput,
   table: readonly QuickBarRowLayoutRow[] = QUICKBAR_ROW_LAYOUT_TABLE,
-): QuickBarRowLayoutPlan => QUICKBAR_ROW_LAYOUT_CHIPS.run(table, input);
+): QuickBarRowLayoutPlan {
+  return QUICKBAR_ROW_LAYOUT_CHIPS.run(table, input);
+}
 
 interface WasmTerminalChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;

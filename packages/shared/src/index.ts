@@ -85,6 +85,20 @@ export * from './diagnostics/network-diagnostics-chips';
 export * from './connection/traversal/multi-path-prober';
 export * from './connection/traversal/traversal-socket-chips';
 export * from './connection/traversal/socket-backends-chips';
+export * from './connection/traversal/tailscale-liveness';
+export {
+  TAILSCALE_LIVENESS_PROBE_TIMEOUT_MS,
+  TAILSCALE_WS_CANDIDATE_TIMEOUT_MS,
+  WEBRTC_PRIORITY_HOLD_MS,
+  evaluateRouteCommitPreference,
+  evaluateTailscaleLivenessVerdict,
+  type RouteCommitAction,
+  type RouteCommitPreferenceRequest,
+  type RouteCommitPreferenceResult,
+  type TailscaleLivenessVerdict,
+  type TailscaleLivenessVerdictRequest,
+  type TailscaleProbeAction,
+} from './connection/traversal/socket-helpers';
 export * from './remote-window/input-packet-lane';
 export * from './remote-window/stage-layout-config';
 export * from './remote-window/video-quality-prefs';

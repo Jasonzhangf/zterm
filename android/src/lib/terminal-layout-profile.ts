@@ -11,7 +11,15 @@ export {
 } from '@zterm/shared';
 
 import type { TerminalSessionGroupLayoutMode } from '@zterm/shared';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 
-export function getTerminalSessionGroupLayoutLabel(mode: TerminalSessionGroupLayoutMode) {
-  return mode === 'horizontal' ? '左右布局' : mode === 'vertical' ? '上下布局' : '自动';
+interface TerminalLayoutProfileResolveRes {
+  readonly modeLabel: string;
+}
+
+export function getTerminalSessionGroupLayoutLabel(mode: TerminalSessionGroupLayoutMode): string {
+  return evalV3ChipCold<Record<string, unknown>, TerminalLayoutProfileResolveRes>(
+    'terminal_layout_profile_resolve',
+    { viewportWidth: 1, viewportHeight: 1, rawMode: mode },
+  ).modeLabel;
 }

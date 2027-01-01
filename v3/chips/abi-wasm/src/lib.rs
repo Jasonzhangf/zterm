@@ -11,6 +11,8 @@
 
 mod cold_ops;
 mod domain_file_ops;
+mod domain_terminal_ops;
+mod domain_transport_ops;
 mod domain_update_ops;
 
 use std::sync::{Mutex, OnceLock};
@@ -33,6 +35,17 @@ pub use domain_file_ops::{
 pub use domain_update_ops::{
     COLD_OP_APP_UPDATE_CANDIDATE_PRIORITY, COLD_OP_APP_UPDATE_CHECK_PROJECTION,
     COLD_OP_APP_UPDATE_OTA_STATE_RESOLVE, COLD_OP_APP_UPDATE_ROUTE_MANIFEST,
+};
+pub use domain_transport_ops::{
+    COLD_OP_FOREGROUND_RESUME_STEP, COLD_OP_ROUTE_COMMIT_PREFERENCE,
+    COLD_OP_TAILSCALE_LIVENESS_VERDICT, COLD_OP_TRAVERSAL_CANDIDATE_TIMEOUT,
+    COLD_OP_TRAVERSAL_ICE_CANDIDATE_EVAL, COLD_OP_TRAVERSAL_INITIAL_FAILURE_CLASSIFY,
+    COLD_OP_TRAVERSAL_RECONNECT_DELAY, COLD_OP_TRAVERSAL_RTC_DISCONNECTED_GRACE,
+    COLD_OP_TRAVERSAL_STRIP_RTC_DIRECT_SDP,
+};
+pub use domain_terminal_ops::{
+    COLD_OP_LIVE_TUI_RUNTIME_POLICY_EVAL, COLD_OP_TERMINAL_LAYOUT_PROFILE_RESOLVE,
+    COLD_OP_TERMINAL_QUICKBAR_MIC_LABEL, COLD_OP_TMUX_PICKER_POLICY_EVAL,
 };
 
 pub const WASM_ABI_VERSION: u32 = 1;
@@ -549,5 +562,89 @@ mod tests {
         assert_eq!(proj["available_disposition"], "expose-resolved-manifest");
         assert_eq!(proj["update_available"], true);
         assert_eq!(proj["expose_rollback_to_previous"], true);
+    }
+
+    #[test]
+    fn cold_wave_a2_transport_and_terminal_ops_roundtrip() {
+        let ts = call_json(
+            COLD_OP_TAILSCALE_LIVENESS_VERDICT,
+            r#"{"hasTailscaleIp":true,"probeResponded":true,"probeRttMs":180,"probeTimeoutMs":1500,"webrtcAvailable":true}"#,
+        );
+        assert_eq!(ts["action"], "defer-for-webrtc");
+        assert_eq!(ts["tailscaleUsable"], true);
+        assert_eq!(ts["recordFailure"], false);
+
+        let commit = call_json(
+            COLD_OP_ROUTE_COMMIT_PREFERENCE,
+            r#"{"candidateRank":3,"highestInFlightRank":4,"webrtcInFlight":true,"holdElapsedMs":200}"#,
+        );
+        assert_eq!(commit["action"], "hold-for-higher-rank");
+        assert_eq!(commit["holdMs"], 1000);
+
+        let grace = call_json(COLD_OP_TRAVERSAL_RTC_DISCONNECTED_GRACE, r#"{"signalOpen":true}"#);
+        assert_eq!(grace["graceMs"], 2500);
+
+        let delay = call_json(COLD_OP_TRAVERSAL_RECONNECT_DELAY, r#"{"attempt":2}"#);
+        assert_eq!(delay["delayMs"], 1200);
+
+        let timeout = call_json(
+            COLD_OP_TRAVERSAL_CANDIDATE_TIMEOUT,
+            r#"{"kind":"ws","path":"tailscale"}"#,
+        );
+        assert_eq!(timeout["timeoutMs"], 1500);
+
+        let failure = call_json(
+            COLD_OP_TRAVERSAL_INITIAL_FAILURE_CLASSIFY,
+            r#"{"kind":"ws-close","numericCode":4001}"#,
+        );
+        assert_eq!(failure["action"], "terminate");
+        assert_eq!(failure["category"], "auth");
+
+        let cand = call_json(
+            COLD_OP_TRAVERSAL_ICE_CANDIDATE_EVAL,
+            r#"{"candidate":"candidate:1 1 UDP 2122260223 192.168.1.5 54321 typ host","address":"192.168.1.5"}"#,
+        );
+        assert_eq!(cand["allowed"], true);
+        assert_eq!(cand["candidateType"], "host");
+
+        let sdp = call_json(
+            COLD_OP_TRAVERSAL_STRIP_RTC_DIRECT_SDP,
+            r#"{"sdp":"v=0\r\na=candidate:1 1 UDP 1 100.64.0.5 9 typ host\r\na=candidate:2 1 UDP 1 192.168.1.5 9 typ host\r\n"}"#,
+        );
+        assert!(!sdp["sdp"].as_str().unwrap().contains("100.64.0.5"));
+        assert!(sdp["sdp"].as_str().unwrap().contains("192.168.1.5"));
+
+        let resume = call_json(
+            COLD_OP_FOREGROUND_RESUME_STEP,
+            r#"{"snapshot":{"phase":"idle"},"eventKind":"start","nowMs":1000}"#,
+        );
+        assert_eq!(resume["snapshot"]["phase"], "probing-ws");
+        assert_eq!(resume["applied"], true);
+
+        let layout = call_json(
+            COLD_OP_TERMINAL_LAYOUT_PROFILE_RESOLVE,
+            r#"{"viewportWidth":390,"viewportHeight":844,"rawMode":"auto","splitVisible":false,"sessionGroupVisible":true}"#,
+        );
+        assert_eq!(layout["mode"], "auto");
+
+        let mic = call_json(
+            COLD_OP_TERMINAL_QUICKBAR_MIC_LABEL,
+            r#"{"virtualMicActive":true,"virtualMicPending":false}"#,
+        );
+        assert_eq!(mic["label"], "麦·开");
+
+        let picker = call_json(
+            COLD_OP_TMUX_PICKER_POLICY_EVAL,
+            r#"{"op":"row-view","remotePresent":true,"hasOpenTab":false}"#,
+        );
+        assert_eq!(picker["op"], "row-view");
+        assert_eq!(picker["showCheckbox"], true);
+
+        let live = call_json(
+            COLD_OP_LIVE_TUI_RUNTIME_POLICY_EVAL,
+            r#"{"op":"tool-action-route","primary":"scroll-up"}"#,
+        );
+        assert_eq!(live["op"], "tool-action-route");
+        assert_eq!(live["ansiSequence"], "\u{001b}[5~");
     }
 }

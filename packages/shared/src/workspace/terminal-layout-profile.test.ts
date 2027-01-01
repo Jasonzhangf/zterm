@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  normalizeTerminalSessionGroupLayoutMode,
   resolveTerminalLayoutProfile,
   resolveTerminalSessionGroupLayoutAxis,
 } from './terminal-layout-profile';
@@ -105,5 +106,12 @@ describe('terminal-layout-profile', () => {
 
     expect(profile.mode).toBe('tablet-portrait-horizontal-group');
     expect(profile.header.outerPadding).toBe('36px 6px 6px');
+  });
+
+  it('normalizes session group layout mode via WASM chip', () => {
+    expect(normalizeTerminalSessionGroupLayoutMode('horizontal')).toBe('horizontal');
+    expect(normalizeTerminalSessionGroupLayoutMode('vertical')).toBe('vertical');
+    expect(normalizeTerminalSessionGroupLayoutMode('invalid')).toBe('auto');
+    expect(normalizeTerminalSessionGroupLayoutMode(undefined)).toBe('auto');
   });
 });

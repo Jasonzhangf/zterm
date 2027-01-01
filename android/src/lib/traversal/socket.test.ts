@@ -1720,7 +1720,7 @@ describe('open confirmation policy', () => {
       const tail = MockWebSocket.instances.find(ws => ws.url.includes('100.66.1.82'))!;
       const stalled = MockWebSocket.instances.find(ws => ws !== tail)!;
       stalled.triggerOpen();
-      await vi.advanceTimersByTimeAsync(1850);
+      await vi.advanceTimersByTimeAsync(1350);
       tail.triggerOpen();
       expect(JSON.parse(String(tail.sent[0])).type).toBe('mux-hello');
       await vi.advanceTimersByTimeAsync(350);
@@ -1923,7 +1923,7 @@ describe('tailscale candidate dynamic verification', () => {
 
     // A Tailscale IP is not admitted from cached health. IPv4 does not start
     // before the 600ms stagger window, then races in parallel while Tailscale
-    // remains alive through its full 2000ms probe deadline.
+    // remains alive through its full 1500ms probe deadline.
     await vi.advanceTimersByTimeAsync(DIRECT_FIRST_STAGGER_WINDOW_MS - 1);
     await flushMicrotasks();
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'ipv4')).toBe(false);
@@ -1931,7 +1931,7 @@ describe('tailscale candidate dynamic verification', () => {
     await flushMicrotasks();
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'ipv4' && item.stage === 'connecting')).toBe(true);
 
-    await vi.advanceTimersByTimeAsync(1999 - DIRECT_FIRST_STAGGER_WINDOW_MS);
+    await vi.advanceTimersByTimeAsync(1499 - DIRECT_FIRST_STAGGER_WINDOW_MS);
     await flushMicrotasks();
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'tailscale' && item.stage === 'error')).toBe(false);
     expect(onclose).not.toHaveBeenCalled();
@@ -1956,7 +1956,7 @@ describe('tailscale candidate dynamic verification', () => {
 
     const tailscaleWs = MockWebSocket.instances.find((ws) => ws.url.includes('100.66.1.82'));
     expect(tailscaleWs).toBeDefined();
-    await vi.advanceTimersByTimeAsync(1999);
+    await vi.advanceTimersByTimeAsync(1499);
     await flushMicrotasks();
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'tailscale' && item.stage === 'error')).toBe(false);
     tailscaleWs?.triggerOpen();
@@ -1968,7 +1968,7 @@ describe('tailscale candidate dynamic verification', () => {
     socket.close();
   });
 
-  it('staggers direct IPv4 at 600ms, times out Tailscale at 2000ms, and ignores a late Tailscale open', async () => {
+  it('staggers direct IPv4 at 600ms, times out Tailscale at 1500ms, and ignores a late Tailscale open', async () => {
     const socket = new TraversalSocket({
       bridgeHost: '203.0.113.10',
       bridgePort: 3333,
@@ -1997,10 +1997,10 @@ describe('tailscale candidate dynamic verification', () => {
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'ipv4' && item.stage === 'connecting')).toBe(true);
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'tailscale' && item.stage === 'connecting')).toBe(true);
 
-    await vi.advanceTimersByTimeAsync(2000 - DIRECT_FIRST_STAGGER_WINDOW_MS);
+    await vi.advanceTimersByTimeAsync(1500 - DIRECT_FIRST_STAGGER_WINDOW_MS);
     await flushMicrotasks();
 
-    // Tier-first with 600ms parallel stagger: Tailscale times out at 2000ms
+    // Tier-first with 600ms parallel stagger: Tailscale times out at 1500ms
     // while IPv4 (launched at 600ms) keeps racing until its own 2400ms deadline.
     expect(socket.getDiagnostics().attempts.filter((item) => item.stage === 'error')).toHaveLength(1);
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'tailscale' && item.stage === 'error')).toBe(true);
@@ -2013,7 +2013,7 @@ describe('tailscale candidate dynamic verification', () => {
     expect(onopen).not.toHaveBeenCalled();
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'ipv4' && item.stage === 'connecting')).toBe(true);
 
-    await vi.advanceTimersByTimeAsync(DIRECT_FIRST_STAGGER_WINDOW_MS + 1800 - 2000 - 1);
+    await vi.advanceTimersByTimeAsync(DIRECT_FIRST_STAGGER_WINDOW_MS + 1800 - 1500 - 1);
     expect(onclose).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     await flushMicrotasks();

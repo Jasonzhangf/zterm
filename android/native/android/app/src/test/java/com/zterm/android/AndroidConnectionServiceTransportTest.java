@@ -753,8 +753,8 @@ public final class AndroidConnectionServiceTransportTest {
             assertTrue(openedUrls.toString().contains("100.64.0.2"));
             assertTrue(openedUrls.toString().contains("[2001:db8::10]"));
             assertTrue(openedUrls.toString().contains("203.0.113.10"));
-            assertEquals("tailscale uses 3000ms probe timeout",
-                3_000L, AndroidConnectionService.TAILSCALE_CANDIDATE_TIMEOUT_MS);
+            assertEquals("tailscale uses 1500ms probe timeout",
+                1_500L, AndroidConnectionService.TAILSCALE_CANDIDATE_TIMEOUT_MS);
         } finally {
             AndroidConnectionService.resetForTests();
         }
@@ -4718,6 +4718,188 @@ public final class AndroidConnectionServiceTransportTest {
             watchdog.run();
             AndroidConnectionStateMachine wdSm = (AndroidConnectionStateMachine) field(wdRuntime, "stateMachine");
             assertEquals(AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT, wdSm.readSnapshot().state);
+        } finally {
+            AndroidConnectionService.resetForTests();
+        }
+    }
+
+    @Test
+    public void tailscaleMuxReadyDefersForInFlightRtcDirectAndRtcDirectWins() throws Exception {
+        AndroidConnectionService.resetForTests();
+        try {
+            AndroidConnectionService service = new AndroidConnectionService();
+            AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
+                .targetKey("target-ts-defers-rtc")
+                .bridgeHost("100.64.0.2")
+                .bridgePort(3333)
+                .tailscaleHost("100.64.0.2")
+                .relayHostId("relay-1")
+                .signalUrl("wss://relay.example/client")
+                .relayDeviceId("android-1")
+                .signalToken("relay-token")
+                .build();
+            Object runtime = newRuntime(service, target);
+            setField(runtime, "stateMachine", connectingStateMachine(target));
+            setField(runtime, "generation", "gen-1");
+            setField(runtime, "transportNetworkGeneration", 0L);
+            setField(service, "networkGeneration", 0L);
+            setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
+
+            WebSocket tailscaleSocket = fakeSocket(new ArrayList<>(), true);
+            @SuppressWarnings("unchecked")
+            Map<String, WebSocket> candidateSockets =
+                (Map<String, WebSocket>) field(runtime, "candidateSockets");
+            @SuppressWarnings("unchecked")
+            Map<String, Object> candidateDiagnostics =
+                (Map<String, Object>) field(runtime, "candidateDiagnostics");
+            Object tailscaleDiag = candidateDiagnostic(runtime, "tailscale");
+            Object rtcDiag = candidateDiagnostic(runtime, "rtc-direct");
+            Object rtcCandidate = candidateByPath(buildCandidates(runtime), "rtc-direct");
+            candidateSockets.put((String) candidateField(tailscaleDiag, "candidateId"), tailscaleSocket);
+            candidateDiagnostics.put((String) candidateField(tailscaleDiag, "candidateId"), tailscaleDiag);
+            candidateDiagnostics.put((String) candidateField(rtcDiag, "candidateId"), rtcDiag);
+
+            Method handleRtcOpen = runtime.getClass().getDeclaredMethod(
+                "handleRtcOpen", nestedRuntimeClass(runtime, "RouteCandidateDiagnostic"),
+                nestedRuntimeClass(runtime, "RouteCandidate"));
+            handleRtcOpen.setAccessible(true);
+            handleRtcOpen.invoke(runtime, rtcDiag, rtcCandidate);
+
+            Method handleMuxReady = runtime.getClass().getDeclaredMethod(
+                "handleMuxReady", JSONObject.class, WebSocket.class);
+            handleMuxReady.setAccessible(true);
+            handleMuxReady.invoke(runtime, muxReadyPayload(), tailscaleSocket);
+
+            assertEquals("tailscale must defer while rtc-direct is in flight",
+                null, field(runtime, "committedCandidate"));
+            assertNotNull("deferred tailscale candidate must be staged",
+                field(runtime, "deferredCommitCandidate"));
+            assertNotNull("activeRtcCandidate must stay registered during deferred hold",
+                field(runtime, "activeRtcCandidate"));
+
+            handleMuxReady.invoke(runtime, muxReadyPayload(), null);
+
+            Object committed = field(runtime, "committedCandidate");
+            assertNotNull("rtc-direct mux-ready must commit", committed);
+            assertEquals("rtc-direct", candidateField(committed, "path"));
+            assertEquals("deferred tailscale must be cleared once rtc-direct wins",
+                null, field(runtime, "deferredCommitCandidate"));
+        } finally {
+            AndroidConnectionService.resetForTests();
+        }
+    }
+
+    @Test
+    public void tailscalePromotesImmediatelyWhenInFlightRtcDirectFails() throws Exception {
+        AndroidConnectionService.resetForTests();
+        try {
+            AndroidConnectionService service = new AndroidConnectionService();
+            AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
+                .targetKey("target-ts-promotes")
+                .bridgeHost("100.64.0.2")
+                .bridgePort(3333)
+                .tailscaleHost("100.64.0.2")
+                .relayHostId("relay-1")
+                .signalUrl("wss://relay.example/client")
+                .relayDeviceId("android-1")
+                .signalToken("relay-token")
+                .build();
+            Object runtime = newRuntime(service, target);
+            setField(runtime, "stateMachine", connectingStateMachine(target));
+            setField(runtime, "generation", "gen-1");
+            setField(runtime, "transportNetworkGeneration", 0L);
+            setField(service, "networkGeneration", 0L);
+            setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
+
+            WebSocket tailscaleSocket = fakeSocket(new ArrayList<>(), true);
+            @SuppressWarnings("unchecked")
+            Map<String, WebSocket> candidateSockets =
+                (Map<String, WebSocket>) field(runtime, "candidateSockets");
+            @SuppressWarnings("unchecked")
+            Map<String, Object> candidateDiagnostics =
+                (Map<String, Object>) field(runtime, "candidateDiagnostics");
+            Object tailscaleDiag = candidateDiagnostic(runtime, "tailscale");
+            Object rtcDiag = candidateDiagnostic(runtime, "rtc-direct");
+            candidateSockets.put((String) candidateField(tailscaleDiag, "candidateId"), tailscaleSocket);
+            candidateDiagnostics.put((String) candidateField(tailscaleDiag, "candidateId"), tailscaleDiag);
+            candidateDiagnostics.put((String) candidateField(rtcDiag, "candidateId"), rtcDiag);
+
+            Method handleMuxReady = runtime.getClass().getDeclaredMethod(
+                "handleMuxReady", JSONObject.class, WebSocket.class);
+            handleMuxReady.setAccessible(true);
+            handleMuxReady.invoke(runtime, muxReadyPayload(), tailscaleSocket);
+            assertEquals(null, field(runtime, "committedCandidate"));
+            assertNotNull(field(runtime, "deferredCommitCandidate"));
+
+            Method candidateFailure = runtime.getClass().getDeclaredMethod(
+                "candidateFailure", String.class, String.class, rtcDiag.getClass(),
+                Map.class, Map.class, Map.class);
+            candidateFailure.setAccessible(true);
+            candidateFailure.invoke(runtime, "rtc-failed", "ice failed",
+                rtcDiag, field(runtime, "candidateTimeouts"), candidateSockets, candidateDiagnostics);
+
+            Object committed = field(runtime, "committedCandidate");
+            assertNotNull("tailscale must promote immediately when rtc-direct fails", committed);
+            assertEquals("tailscale", candidateField(committed, "path"));
+            assertEquals(null, field(runtime, "deferredCommitCandidate"));
+        } finally {
+            AndroidConnectionService.resetForTests();
+        }
+    }
+
+    @Test
+    public void unresponsiveTailscaleTimesOutAt1500msAndFallsBackToWebRtc() throws Exception {
+        AndroidConnectionService.resetForTests();
+        try {
+            AndroidConnectionService service = new AndroidConnectionService();
+            AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
+                .targetKey("target-ts-timeout-1500")
+                .bridgeHost("100.64.0.2")
+                .bridgePort(3333)
+                .tailscaleHost("100.64.0.2")
+                .relayHostId("relay-1")
+                .signalUrl("wss://relay.example/client")
+                .relayDeviceId("android-1")
+                .signalToken("relay-token")
+                .turnUrl("turn:relay.example:3478?transport=udp")
+                .turnUsername("ztermturn")
+                .turnCredential("turn-pass")
+                .build();
+            Object runtime = newRuntime(service, target);
+            setField(runtime, "stateMachine", connectingStateMachine(target));
+            setField(runtime, "generation", "gen-1");
+            setField(runtime, "transportNetworkGeneration", 0L);
+            setField(service, "networkGeneration", 0L);
+            setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
+            setField(service, "httpClient", newWebSocketFactory(request ->
+                fakeSocket(new ArrayList<>(), true)));
+
+            assertEquals(1_500L, AndroidConnectionService.TAILSCALE_CANDIDATE_TIMEOUT_MS);
+            assertEquals(1_500L, AndroidConnectionService.TAILSCALE_LIVENESS_PROBE_TIMEOUT_MS);
+
+            Object tailscaleCandidate = candidateByPath(buildCandidates(runtime), "tailscale");
+            Method candidateTimeoutMs = runtime.getClass().getDeclaredMethod(
+                "candidateTimeoutMs", tailscaleCandidate.getClass());
+            candidateTimeoutMs.setAccessible(true);
+            assertEquals(1_500L, ((Long) candidateTimeoutMs.invoke(runtime, tailscaleCandidate)).longValue());
+
+            Object tailscaleDiag = candidateDiagnostic(runtime, "tailscale");
+            @SuppressWarnings("unchecked")
+            Map<String, Object> candidateDiagnostics =
+                (Map<String, Object>) field(runtime, "candidateDiagnostics");
+            candidateDiagnostics.put((String) candidateField(tailscaleDiag, "candidateId"), tailscaleDiag);
+            setField(runtime, "activeDirectTier", 2);
+
+            Method candidateFailure = runtime.getClass().getDeclaredMethod(
+                "candidateFailure", String.class, String.class, tailscaleDiag.getClass(),
+                Map.class, Map.class, Map.class);
+            candidateFailure.setAccessible(true);
+            candidateFailure.invoke(runtime, "candidate-timeout", "tailscale candidate timeout",
+                tailscaleDiag, field(runtime, "candidateTimeouts"),
+                field(runtime, "candidateSockets"), candidateDiagnostics);
+
+            assertEquals("unresponsive tailscale timeout must fall back to WebRTC relay",
+                Boolean.TRUE, field(runtime, "relayStartedThisAttempt"));
         } finally {
             AndroidConnectionService.resetForTests();
         }

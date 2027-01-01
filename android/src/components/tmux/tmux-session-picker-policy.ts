@@ -1,9 +1,9 @@
 import { TMUX_PICKER_REFRESH_ADMISSION_TABLE, TMUX_PICKER_CREATE_SESSION_TABLE, TMUX_PICKER_RENAME_SUBMIT_TABLE, TMUX_PICKER_ROW_VIEW_TABLE } from './tmux-session-picker-policy.tables.generated';
 // @policy-table
-import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 
 // ---------------------------------------------------------------------------
-// 1. Tmux Picker Refresh Admission (@table:decisions + decideWorkspaceExact)
+// 1. Tmux Picker Refresh Admission (op 37: tmux_picker_policy_eval)
 // ---------------------------------------------------------------------------
 
 export type TmuxPickerRefreshAdmissionAction =
@@ -20,7 +20,6 @@ export type TmuxPickerRefreshAdmissionRow = {
   readonly errorMessage: string | null;
 };
 
-
 export interface TmuxPickerRefreshAdmissionInput {
   readonly bridgeHost: string;
   readonly authToken?: string;
@@ -34,44 +33,26 @@ export interface TmuxPickerRefreshAdmissionOutput {
   readonly allowed: boolean;
 }
 
+function callTmuxPickerChip<TRes>(req: Record<string, unknown>): TRes {
+  const raw = evalV3ChipCold<Record<string, unknown>, Record<string, unknown>>('tmux_picker_policy_eval', req);
+  const { op: _op, ...rest } = raw;
+  return rest as TRes;
+}
+
 export function decideTmuxPickerRefreshAdmission(
   input: TmuxPickerRefreshAdmissionInput,
 ): TmuxPickerRefreshAdmissionOutput {
-  const stage0: {
-        readonly hasBridgeHostOrRelay: boolean;
-        readonly relayEnabled: boolean;
-        readonly hasAuthOrRelay: boolean;
-      } = ((input: TmuxPickerRefreshAdmissionInput): {
-        readonly hasBridgeHostOrRelay: boolean;
-        readonly relayEnabled: boolean;
-        readonly hasAuthOrRelay: boolean;
-      } => ({
-        hasBridgeHostOrRelay:
-          input.bridgeHost.trim().length > 0 || input.canUseRelayTransport,
-        relayEnabled: input.relayEnabled,
-        hasAuthOrRelay:
-          Boolean(input.authToken?.trim()) || input.canUseRelayTransport,
-      }))(input);
-  return ((facts: {
-        readonly hasBridgeHostOrRelay: boolean;
-        readonly relayEnabled: boolean;
-        readonly hasAuthOrRelay: boolean;
-      }): TmuxPickerRefreshAdmissionOutput => {
-        const row = decideWorkspaceExact(TMUX_PICKER_REFRESH_ADMISSION_TABLE, {
-          hasBridgeHostOrRelay: facts.hasBridgeHostOrRelay,
-          relayEnabled: facts.relayEnabled,
-          hasAuthOrRelay: facts.hasAuthOrRelay,
-        });
-        return {
-          action: row.action,
-          errorMessage: row.errorMessage,
-          allowed: row.action === 'execute-remote-discovery',
-        };
-      })(stage0);
+  return callTmuxPickerChip<TmuxPickerRefreshAdmissionOutput>({
+    op: 'refresh',
+    bridgeHost: input.bridgeHost,
+    authToken: input.authToken ?? null,
+    relayEnabled: input.relayEnabled,
+    canUseRelayTransport: input.canUseRelayTransport,
+  });
 }
 
 // ---------------------------------------------------------------------------
-// 2. Tmux Picker Create Session Policy (@table:decisions + decideWorkspaceExact)
+// 2. Tmux Picker Create Session Policy (op 37: tmux_picker_policy_eval)
 // ---------------------------------------------------------------------------
 
 export type TmuxPickerCreateSessionAction =
@@ -87,7 +68,6 @@ export type TmuxPickerCreateSessionRow = {
   readonly action: TmuxPickerCreateSessionAction;
   readonly errorMessage: string | null;
 };
-
 
 export interface TmuxPickerCreateSessionInput {
   readonly bridgeHost: string;
@@ -105,47 +85,17 @@ export interface TmuxPickerCreateSessionOutput {
 export function decideTmuxPickerCreateAdmission(
   input: TmuxPickerCreateSessionInput,
 ): TmuxPickerCreateSessionOutput {
-  const stage0: {
-        readonly hasTargetRoute: boolean;
-        readonly sessionName: string;
-        readonly hasSessionName: boolean;
-        readonly isHerdrBackend: boolean;
-      } = ((input: TmuxPickerCreateSessionInput): {
-        readonly hasTargetRoute: boolean;
-        readonly sessionName: string;
-        readonly hasSessionName: boolean;
-        readonly isHerdrBackend: boolean;
-      } => {
-        const sessionName = input.rawSessionName.trim();
-        return {
-          hasTargetRoute:
-            input.bridgeHost.trim().length > 0 || input.canUseRelayTransport,
-          sessionName,
-          hasSessionName: sessionName.length > 0,
-          isHerdrBackend: input.backend === 'herdr',
-        };
-      })(input);
-  return ((facts: {
-        readonly hasTargetRoute: boolean;
-        readonly sessionName: string;
-        readonly hasSessionName: boolean;
-        readonly isHerdrBackend: boolean;
-      }): TmuxPickerCreateSessionOutput => {
-        const row = decideWorkspaceExact(TMUX_PICKER_CREATE_SESSION_TABLE, {
-          hasTargetRoute: facts.hasTargetRoute,
-          hasSessionName: facts.hasSessionName,
-          isHerdrBackend: facts.isHerdrBackend,
-        });
-        return {
-          action: row.action,
-          sessionName: facts.sessionName,
-          errorMessage: row.errorMessage,
-        };
-      })(stage0);
+  return callTmuxPickerChip<TmuxPickerCreateSessionOutput>({
+    op: 'create',
+    bridgeHost: input.bridgeHost,
+    canUseRelayTransport: input.canUseRelayTransport,
+    rawName: input.rawSessionName,
+    isHerdrBackend: input.backend === 'herdr',
+  });
 }
 
 // ---------------------------------------------------------------------------
-// 3. Tmux Picker Rename Submit Route (@table:decisions + decideWorkspaceExact)
+// 3. Tmux Picker Rename Submit Route (op 37: tmux_picker_policy_eval)
 // ---------------------------------------------------------------------------
 
 export type TmuxPickerRenameSubmitAction =
@@ -162,7 +112,6 @@ export type TmuxPickerRenameSubmitRow = {
   readonly action: TmuxPickerRenameSubmitAction;
 };
 
-
 export type TmuxPickerRenameTarget =
   | { readonly kind: 'remote'; readonly sessionName: string }
   | { readonly kind: 'openTab'; readonly sessionId: string; readonly currentName: string }
@@ -178,53 +127,35 @@ export interface TmuxPickerRenameSubmitOutput {
   readonly normalizedName: string;
 }
 
+const RENAME_PREVIOUS_NAME_READERS: Readonly<Record<string, { (target: NonNullable<TmuxPickerRenameTarget>): string }>> = {
+  openTab: function readOpenTabName(target) {
+    return (target as { readonly kind: 'openTab'; readonly currentName: string }).currentName;
+  },
+  remote: function readRemoteName(target) {
+    return (target as { readonly kind: 'remote'; readonly sessionName: string }).sessionName;
+  },
+};
+
+function readRenamePreviousName(target: TmuxPickerRenameTarget): string {
+  const emptyName = function emptyName(): string { return ''; };
+  const reader = target && RENAME_PREVIOUS_NAME_READERS[target.kind];
+  return (reader ?? emptyName)(target as NonNullable<TmuxPickerRenameTarget>);
+}
+
 export function decideTmuxPickerRenameRoute(
   input: TmuxPickerRenameSubmitInput,
 ): TmuxPickerRenameSubmitOutput {
-  const stage0: {
-        readonly normalizedName: string;
-        readonly hasValidRenameInput: boolean;
-        readonly isOpenTabKind: boolean;
-        readonly nameChanged: boolean;
-      } = ((input: TmuxPickerRenameSubmitInput): {
-        readonly normalizedName: string;
-        readonly hasValidRenameInput: boolean;
-        readonly isOpenTabKind: boolean;
-        readonly nameChanged: boolean;
-      } => {
-        const normalizedName = input.rawNextName.trim();
-        const hasValidRenameInput = Boolean(input.target && normalizedName.length > 0);
-        const isOpenTabKind = input.target?.kind === 'openTab';
-        const previousName =
-          input.target?.kind === 'openTab'
-            ? input.target.currentName
-            : input.target?.kind === 'remote'
-              ? input.target.sessionName
-              : '';
-        return {
-          normalizedName,
-          hasValidRenameInput,
-          isOpenTabKind,
-          nameChanged: normalizedName !== previousName,
-        };
-      })(input);
-  return ((facts: {
-        readonly normalizedName: string;
-        readonly hasValidRenameInput: boolean;
-        readonly isOpenTabKind: boolean;
-        readonly nameChanged: boolean;
-      }): TmuxPickerRenameSubmitOutput => ({
-        action: decideWorkspaceExact(TMUX_PICKER_RENAME_SUBMIT_TABLE, {
-          hasValidRenameInput: facts.hasValidRenameInput,
-          isOpenTabKind: facts.isOpenTabKind,
-          nameChanged: facts.nameChanged,
-        }).action,
-        normalizedName: facts.normalizedName,
-      }))(stage0);
+  return callTmuxPickerChip<TmuxPickerRenameSubmitOutput>({
+    op: 'rename',
+    hasTarget: Boolean(input.target),
+    isOpenTabKind: input.target?.kind === 'openTab',
+    previousName: readRenamePreviousName(input.target),
+    rawName: input.rawNextName,
+  });
 }
 
 // ---------------------------------------------------------------------------
-// 4. Tmux Picker Unified Row View Projection (@table:decisions + decideWorkspaceExact)
+// 4. Tmux Picker Unified Row View Projection (op 37: tmux_picker_policy_eval)
 // ---------------------------------------------------------------------------
 
 export type TmuxPickerRowClickMode =
@@ -245,7 +176,6 @@ export type TmuxPickerRowViewRow = {
   readonly showCheckbox: boolean;
 };
 
-
 export interface TmuxPickerRowProjectionInput {
   readonly remotePresent: boolean;
   readonly hasOpenTab: boolean;
@@ -263,22 +193,12 @@ export interface TmuxPickerRowProjectionOutput {
 export function decideTmuxPickerRowProjection(
   facts: TmuxPickerRowProjectionInput,
 ): TmuxPickerRowProjectionOutput {
-  const row = decideWorkspaceExact(TMUX_PICKER_ROW_VIEW_TABLE, {
+  return callTmuxPickerChip<TmuxPickerRowProjectionOutput>({
+    op: 'row-view',
     remotePresent: facts.remotePresent,
     hasOpenTab: facts.hasOpenTab,
+    isActiveTab: facts.isActiveTab,
   });
-        const openStatus = facts.hasOpenTab
-          ? facts.remotePresent
-            ? `Open tab${facts.isActiveTab ? ' · Active' : ''}`
-            : 'Open tab · not reported by daemon'
-          : 'Daemon session';
-        return {
-          missingRemote: !facts.remotePresent,
-          openStatus,
-          showCheckbox: row.showCheckbox,
-          clickMode: row.clickMode,
-          primaryAction: row.primaryAction,
-        };
 }
 
 export { TMUX_PICKER_REFRESH_ADMISSION_TABLE, TMUX_PICKER_CREATE_SESSION_TABLE, TMUX_PICKER_RENAME_SUBMIT_TABLE, TMUX_PICKER_ROW_VIEW_TABLE };

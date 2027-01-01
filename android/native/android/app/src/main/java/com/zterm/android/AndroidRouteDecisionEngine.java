@@ -71,6 +71,11 @@ final class AndroidRouteDecisionEngine {
         NOOP
     }
 
+    public enum RouteCommitAction {
+        COMMIT_NOW,
+        HOLD_FOR_HIGHER_RANK
+    }
+
     private static final AndroidPolicyTable POLICY = AndroidPolicyTable.fromJson("""
         {
           "networkRetire": {
@@ -115,14 +120,20 @@ final class AndroidRouteDecisionEngine {
           },
           "routeBandwidthRank": {
             "rows": [
-              {"when": "path == 'lan'", "result": 5},
-              {"when": "path == 'ipv6'", "result": 4},
-              {"when": "path == 'ipv4'", "result": 4},
-              {"when": "path == 'rtc-direct'", "result": 3},
+              {"when": "path == 'lan'", "result": 6},
+              {"when": "path == 'ipv6'", "result": 5},
+              {"when": "path == 'ipv4'", "result": 5},
+              {"when": "path == 'rtc-direct'", "result": 4},
               {"when": "path == 'tailscale'", "result": 3},
               {"when": "path == 'ws-relay'", "result": 2},
               {"when": "path == 'rtc-relay'", "result": 1},
               {"when": "true", "result": 0}
+            ]
+          },
+          "routeCommitPreference": {
+            "rows": [
+              {"when": "webrtcInFlight && highestInFlightRank > candidateRank && holdElapsedMs < 1200", "result": "HOLD_FOR_HIGHER_RANK"},
+              {"when": "true", "result": "COMMIT_NOW"}
             ]
           },
           "fastPathRelay": {
@@ -159,9 +170,9 @@ final class AndroidRouteDecisionEngine {
           "probeUpgrade": {
             "rows": [
               {"when": "!candidatePresent || samePath", "result": false},
-              {"when": "currentRank >= 5 && currentRttMs >= 0 && currentRttMs < 80", "result": false},
+              {"when": "currentRank >= 6 && currentRttMs >= 0 && currentRttMs < 80", "result": false},
               {"when": "recentFailure", "result": false},
-              {"when": "candidateRank >= currentRank", "result": true},
+              {"when": "candidateRank > currentRank", "result": true},
               {"when": "true", "result": false}
             ]
           },
@@ -346,6 +357,21 @@ final class AndroidRouteDecisionEngine {
 
     static int routeBandwidthRank(String path) {
         return POLICY.integer("routeBandwidthRank", AndroidRouteHostFacts.facts("path", path));
+    }
+
+    static RouteCommitAction decideRouteCommitPreference(
+        int candidateRank,
+        int highestInFlightRank,
+        boolean webrtcInFlight,
+        long holdElapsedMs
+    ) {
+        Map<String, Object> facts = AndroidRouteHostFacts.facts(
+            "candidateRank", candidateRank,
+            "highestInFlightRank", highestInFlightRank,
+            "webrtcInFlight", webrtcInFlight,
+            "holdElapsedMs", holdElapsedMs
+        );
+        return RouteCommitAction.valueOf(POLICY.action("routeCommitPreference", facts));
     }
 
     static boolean shouldFastPathRelay(AndroidRouteProfileStore profileStore, String targetKey, long networkEpoch, long nowMs) {

@@ -19,10 +19,10 @@ public final class AndroidRouteDecisionEngineTest {
         assertEquals(AndroidRouteDecisionEngine.routeBandwidthRank("ipv6"),
             AndroidRouteDecisionEngine.routeBandwidthRank("ipv4"));
         assertTrue(AndroidRouteDecisionEngine.routeBandwidthRank("ipv4")
-            > AndroidRouteDecisionEngine.routeBandwidthRank("tailscale"));
-        assertEquals(AndroidRouteDecisionEngine.routeBandwidthRank("tailscale"),
-            AndroidRouteDecisionEngine.routeBandwidthRank("rtc-direct"));
+            > AndroidRouteDecisionEngine.routeBandwidthRank("rtc-direct"));
         assertTrue(AndroidRouteDecisionEngine.routeBandwidthRank("rtc-direct")
+            > AndroidRouteDecisionEngine.routeBandwidthRank("tailscale"));
+        assertTrue(AndroidRouteDecisionEngine.routeBandwidthRank("tailscale")
             > AndroidRouteDecisionEngine.routeBandwidthRank("ws-relay"));
         assertTrue(AndroidRouteDecisionEngine.routeBandwidthRank("ws-relay")
             > AndroidRouteDecisionEngine.routeBandwidthRank("rtc-relay"));
@@ -88,6 +88,36 @@ public final class AndroidRouteDecisionEngineTest {
             "rtc-relay", 90L, "lan", store, "mac-studio", 3L, t0 + 1_000L));
         assertFalse(AndroidRouteDecisionEngine.shouldProbeUpgrade(
             "lan", 12L, "ipv4", store, "mac-studio", 3L, t0 + 1_000L));
+        assertTrue(AndroidRouteDecisionEngine.shouldProbeUpgrade(
+            "tailscale", 40L, "rtc-direct", store, "mac-studio", 3L, t0 + 1_000L));
+        assertFalse(AndroidRouteDecisionEngine.shouldProbeUpgrade(
+            "rtc-direct", 40L, "tailscale", store, "mac-studio", 3L, t0 + 1_000L));
+    }
+
+    @Test
+    public void routeCommitPreferenceHoldsLowerRankForInFlightHigherRankWebRtc() {
+        int tailscaleRank = AndroidRouteDecisionEngine.routeBandwidthRank("tailscale");
+        int rtcDirectRank = AndroidRouteDecisionEngine.routeBandwidthRank("rtc-direct");
+        int rtcRelayRank = AndroidRouteDecisionEngine.routeBandwidthRank("rtc-relay");
+
+        assertEquals(
+            AndroidRouteDecisionEngine.RouteCommitAction.HOLD_FOR_HIGHER_RANK,
+            AndroidRouteDecisionEngine.decideRouteCommitPreference(tailscaleRank, rtcDirectRank, true, 0L));
+        assertEquals(
+            AndroidRouteDecisionEngine.RouteCommitAction.HOLD_FOR_HIGHER_RANK,
+            AndroidRouteDecisionEngine.decideRouteCommitPreference(tailscaleRank, rtcDirectRank, true, 1_199L));
+        assertEquals(
+            AndroidRouteDecisionEngine.RouteCommitAction.COMMIT_NOW,
+            AndroidRouteDecisionEngine.decideRouteCommitPreference(tailscaleRank, rtcDirectRank, true, 1_200L));
+        assertEquals(
+            AndroidRouteDecisionEngine.RouteCommitAction.COMMIT_NOW,
+            AndroidRouteDecisionEngine.decideRouteCommitPreference(tailscaleRank, rtcDirectRank, false, 0L));
+        assertEquals(
+            AndroidRouteDecisionEngine.RouteCommitAction.COMMIT_NOW,
+            AndroidRouteDecisionEngine.decideRouteCommitPreference(tailscaleRank, rtcRelayRank, true, 0L));
+        assertEquals(
+            AndroidRouteDecisionEngine.RouteCommitAction.COMMIT_NOW,
+            AndroidRouteDecisionEngine.decideRouteCommitPreference(rtcDirectRank, rtcDirectRank, true, 0L));
     }
 
     @Test

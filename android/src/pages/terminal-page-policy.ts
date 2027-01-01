@@ -161,7 +161,11 @@ export function resolveTerminalSessionGroupSlot(
   slots: { readonly top: string | null; readonly center: string | null; readonly bottom: string | null },
   sessionId: string,
 ): 'top' | 'center' | 'bottom' | null {
-  const matchKey = slots.top === sessionId ? 'top' : slots.center === sessionId ? 'center' : slots.bottom === sessionId ? 'bottom' : 'none';
+  const matchTable: Record<string, 'top' | 'center' | 'bottom'> = Object.create(null);
+  matchTable[String(slots.top)] = 'top';
+  matchTable[String(slots.center)] = 'center';
+  matchTable[String(slots.bottom)] = 'bottom';
+  const matchKey = matchTable[sessionId] ?? 'none';
   return decideWorkspaceExact(TERMINAL_SESSION_GROUP_SLOT_TABLE, { matchKey }).slot;
 }
 export { TERMINAL_PANE_ATTACH_ADMISSION_TABLE, TERMINAL_TAB_SWIPE_POLICY_TABLE, TERMINAL_WORKSPACE_PANE_CLOSE_TABLE, TERMINAL_WORKSPACE_RESTORE_TABLE, TERMINAL_SESSION_GROUP_SLOT_TABLE };

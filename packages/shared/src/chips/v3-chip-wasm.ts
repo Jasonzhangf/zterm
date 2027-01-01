@@ -43,6 +43,19 @@ export const V3_CHIP_COLD_OPS = {
   app_update_candidate_priority: 23,
   app_update_route_manifest: 24,
   app_update_check_projection: 25,
+  tailscale_liveness_verdict: 26,
+  route_commit_preference: 27,
+  traversal_rtc_disconnected_grace: 28,
+  traversal_reconnect_delay: 29,
+  traversal_candidate_timeout: 30,
+  traversal_initial_failure_classify: 31,
+  traversal_ice_candidate_eval: 32,
+  traversal_strip_rtc_direct_sdp: 33,
+  foreground_resume_step: 34,
+  terminal_layout_profile_resolve: 35,
+  terminal_quickbar_mic_label: 36,
+  tmux_picker_policy_eval: 37,
+  live_tui_runtime_policy_eval: 38,
 } as const;
 
 export type V3ChipColdOp = keyof typeof V3_CHIP_COLD_OPS;
@@ -101,6 +114,10 @@ export function getV3ChipWasmDiagnostics(): V3ChipWasmDiagnostics {
     protocolMajor: exports.zterm_v3_protocol_major(),
     rexApiRevision: exports.zterm_v3_rex_api_revision(),
   };
+}
+
+export function makeV3Chip<TReq, TRes>(op: V3ChipColdOp): (req: TReq) => TRes {
+  return (req: TReq) => evalV3ChipCold<TReq, TRes>(op, req);
 }
 
 export function evalV3ChipCold<TReq, TRes>(op: V3ChipColdOp, req: TReq): TRes {
