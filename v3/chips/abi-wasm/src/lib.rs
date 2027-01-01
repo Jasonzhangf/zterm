@@ -11,6 +11,8 @@
 
 mod cold_ops;
 mod domain_file_ops;
+mod domain_rw_controls_ops;
+mod domain_rw_ops;
 mod domain_terminal_ops;
 mod domain_transport_ops;
 mod domain_update_ops;
@@ -46,6 +48,13 @@ pub use domain_transport_ops::{
 pub use domain_terminal_ops::{
     COLD_OP_LIVE_TUI_RUNTIME_POLICY_EVAL, COLD_OP_TERMINAL_LAYOUT_PROFILE_RESOLVE,
     COLD_OP_TERMINAL_QUICKBAR_MIC_LABEL, COLD_OP_TMUX_PICKER_POLICY_EVAL,
+};
+pub use domain_rw_controls_ops::COLD_OP_VIRTUAL_CONTROLS_EVAL;
+pub use domain_rw_ops::{
+    COLD_OP_HOST_STREAM_CONTROL_EVAL, COLD_OP_REMOTE_WINDOW_BOTTOM_DOCKS_EVAL,
+    COLD_OP_REMOTE_WINDOW_MESSAGE_MISC_EVAL, COLD_OP_REMOTE_WINDOW_OVERLAY_GEOMETRY_EVAL,
+    COLD_OP_REMOTE_WINDOW_OVERLAY_HELPERS_EVAL, COLD_OP_REMOTE_WINDOW_STAGE_MISC_EVAL,
+    COLD_OP_WEBRTC_DIAGNOSTICS_EVAL,
 };
 
 pub const WASM_ABI_VERSION: u32 = 1;
@@ -646,5 +655,60 @@ mod tests {
         );
         assert_eq!(live["op"], "tool-action-route");
         assert_eq!(live["ansiSequence"], "\u{001b}[5~");
+    }
+
+    #[test]
+    fn cold_wave_a3_remote_window_ops_roundtrip() {
+        let vc = call_json(
+            COLD_OP_VIRTUAL_CONTROLS_EVAL,
+            r#"{"op":"parse-key-expression","raw":"Ctrl+Shift+C"}"#,
+        );
+        assert_eq!(vc["spec"]["ctrlKey"], true);
+        assert_eq!(vc["spec"]["shiftKey"], true);
+
+        let vc_state = call_json(COLD_OP_VIRTUAL_CONTROLS_EVAL, r#"{"op":"default-state"}"#);
+        assert!(vc_state["state"]["widgets"].is_array());
+
+        let hsc = call_json(
+            COLD_OP_HOST_STREAM_CONTROL_EVAL,
+            r#"{"op":"resolve","liveControl":null,"relayHostControl":null}"#,
+        );
+        assert_eq!(hsc["source"], "none");
+
+        let dc = call_json(
+            COLD_OP_WEBRTC_DIAGNOSTICS_EVAL,
+            r#"{"op":"peer-state-action","connectionState":"disconnected"}"#,
+        );
+        assert_eq!(dc["action"], "start-grace");
+
+        let sm = call_json(
+            COLD_OP_REMOTE_WINDOW_STAGE_MISC_EVAL,
+            r#"{"op":"compute-display-pixels","screenW":390,"screenH":844,"devicePixelRatio":2}"#,
+        );
+        assert_eq!(sm["pixels"]["width"], 780);
+
+        let og = call_json(
+            COLD_OP_REMOTE_WINDOW_OVERLAY_GEOMETRY_EVAL,
+            r#"{"op":"clamp-float","value":15.0,"min":0.0,"max":10.0}"#,
+        );
+        assert_eq!(og["value"], 10.0);
+
+        let bd = call_json(
+            COLD_OP_REMOTE_WINDOW_BOTTOM_DOCKS_EVAL,
+            r#"{"op":"quick-strip-order","imeOpen":true}"#,
+        );
+        assert_eq!(bd["order"], "user-first");
+
+        let oh = call_json(
+            COLD_OP_REMOTE_WINDOW_OVERLAY_HELPERS_EVAL,
+            r#"{"op":"locked-mode","phase":"targetLocked","mode":"floating"}"#,
+        );
+        assert_eq!(oh["mode"], "locked-floating");
+
+        let mm = call_json(
+            COLD_OP_REMOTE_WINDOW_MESSAGE_MISC_EVAL,
+            r#"{"op":"can-pipeline-reliable-input","inFlightKinds":["key"],"nextKind":"key","sameScope":true}"#,
+        );
+        assert!(mm["allowed"].is_boolean());
     }
 }

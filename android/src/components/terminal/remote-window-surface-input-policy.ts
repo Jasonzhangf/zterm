@@ -50,10 +50,12 @@ export const SURFACE_SOURCE_RECT_CHIPS: WasmTerminalChip<readonly SurfaceSourceR
   },
 };
 
-export const decideSurfaceSourceRectProjection = (
+export function decideSurfaceSourceRectProjection(
   input: SurfaceSourceRectInput,
   table: readonly SurfaceSourceRectRow[] = SURFACE_SOURCE_RECT_TABLE,
-): SurfaceSourceRectOutput => SURFACE_SOURCE_RECT_CHIPS.run(table, input);
+): SurfaceSourceRectOutput {
+  return SURFACE_SOURCE_RECT_CHIPS.run(table, input);
+}
 
 export type SurfacePinchMoveDisposition =
   | 'abort-insufficient-pointers'
@@ -86,10 +88,12 @@ export const SURFACE_PINCH_DISPOSITION_CHIPS: WasmTerminalChip<readonly SurfaceP
   },
 };
 
-export const decideSurfacePinchDisposition = (
+export function decideSurfacePinchDisposition(
   input: SurfacePinchDispositionInput,
   table: readonly SurfacePinchMoveRow[] = SURFACE_PINCH_DISPOSITION_TABLE,
-): SurfacePinchMoveDisposition => SURFACE_PINCH_DISPOSITION_CHIPS.run(table, input);
+): SurfacePinchMoveDisposition {
+  return SURFACE_PINCH_DISPOSITION_CHIPS.run(table, input);
+}
 
 export type ClassicDoubleTapAction = 'pass-through-remote-events' | 'record-first-tap-and-pass' | 'consume-double-tap-fullscreen-zoom' | 'consume-double-tap-non-fullscreen';
 export interface ClassicDoubleTapRow {
@@ -130,10 +134,12 @@ export const SURFACE_CLASSIC_DOUBLE_TAP_CHIPS: WasmTerminalChip<ClassicDoubleTap
   },
 };
 
-export const decideSurfaceClassicDoubleTap = (
+export function decideSurfaceClassicDoubleTap(
   input: ClassicDoubleTapInput,
   policy: ClassicDoubleTapColdPolicy = DEFAULT_CLASSIC_DOUBLE_TAP_POLICY,
-): ClassicDoubleTapAction => SURFACE_CLASSIC_DOUBLE_TAP_CHIPS.run(policy, input);
+): ClassicDoubleTapAction {
+  return SURFACE_CLASSIC_DOUBLE_TAP_CHIPS.run(policy, input);
+}
 
 export type SurfaceWheelRouteAction = 'ignore-disabled-or-adjusting' | 'handle-ctrl-wheel-pinch' | 'pan-split-scroll-surface' | 'forward-remote-pixel-scroll';
 export interface SurfaceWheelRouteRow { readonly activeForWheel: boolean; readonly isCtrlPinchWheel: boolean | undefined; readonly shouldPanSplitSurface: boolean | undefined; readonly action: SurfaceWheelRouteAction; }
@@ -166,10 +172,12 @@ export const SURFACE_WHEEL_ROUTE_CHIPS: WasmTerminalChip<SurfaceWheelRouteColdPo
   },
 };
 
-export const decideSurfaceWheelRoute = (
+export function decideSurfaceWheelRoute(
   input: SurfaceWheelRouteInput,
   policy: SurfaceWheelRouteColdPolicy = DEFAULT_SURFACE_WHEEL_ROUTE_POLICY,
-): SurfaceWheelRouteOutput => SURFACE_WHEEL_ROUTE_CHIPS.run(policy, input);
+): SurfaceWheelRouteOutput {
+  return SURFACE_WHEEL_ROUTE_CHIPS.run(policy, input);
+}
 
 export const WORKSPACE_PINCH_EXPAND_RATIO = 1.15;
 export const WORKSPACE_PINCH_RESTORE_RATIO = 0.85;
@@ -211,10 +219,12 @@ export const WORKSPACE_PINCH_STAGE_TRANSITION_CHIPS: WasmTerminalChip<readonly W
   },
 };
 
-export const decideWorkspacePinchStageTransition = (
+export function decideWorkspacePinchStageTransition(
   input: WorkspacePinchStageTransitionInput,
   table: readonly WorkspacePinchStageTransitionRow[] = WORKSPACE_PINCH_STAGE_TRANSITION_TABLE,
-): WorkspacePinchStageAction => WORKSPACE_PINCH_STAGE_TRANSITION_CHIPS.run(table, input);
+): WorkspacePinchStageAction {
+  return WORKSPACE_PINCH_STAGE_TRANSITION_CHIPS.run(table, input);
+}
 
 export type PinchFullscreenModeAction =
   | 'pass-through-local-zoom'
@@ -254,10 +264,12 @@ export const PINCH_FULLSCREEN_MODE_TRANSITION_CHIPS: WasmTerminalChip<readonly P
   },
 };
 
-export const decidePinchFullscreenModeTransition = (
+export function decidePinchFullscreenModeTransition(
   input: PinchFullscreenModeTransitionInput,
   table: readonly PinchFullscreenModeTransitionRow[] = PINCH_FULLSCREEN_MODE_TRANSITION_TABLE,
-): PinchFullscreenModeAction => PINCH_FULLSCREEN_MODE_TRANSITION_CHIPS.run(table, input);
+): PinchFullscreenModeAction {
+  return PINCH_FULLSCREEN_MODE_TRANSITION_CHIPS.run(table, input);
+}
 
 export type SurfaceLongPressAction =
   | 'ignore'
@@ -292,8 +304,10 @@ export const SURFACE_LONG_PRESS_ACTION_CHIPS: WasmTerminalChip<readonly SurfaceL
   },
 };
 
-export const decideSurfaceLongPressAction = (
+export function decideSurfaceLongPressAction(
   input: SurfaceLongPressActionInput,
   table: readonly SurfaceLongPressActionRow[] = SURFACE_LONG_PRESS_ACTION_TABLE,
-): SurfaceLongPressAction => SURFACE_LONG_PRESS_ACTION_CHIPS.run(table, input);
+): SurfaceLongPressAction {
+  return SURFACE_LONG_PRESS_ACTION_CHIPS.run(table, input);
+}
 export { SURFACE_SOURCE_RECT_TABLE, SURFACE_PINCH_DISPOSITION_TABLE, SURFACE_CLASSIC_DOUBLE_TAP_TABLE, SURFACE_WHEEL_ROUTE_TABLE, WORKSPACE_PINCH_STAGE_TRANSITION_TABLE, PINCH_FULLSCREEN_MODE_TRANSITION_TABLE, SURFACE_LONG_PRESS_ACTION_TABLE };

@@ -56,6 +56,14 @@ export const V3_CHIP_COLD_OPS = {
   terminal_quickbar_mic_label: 36,
   tmux_picker_policy_eval: 37,
   live_tui_runtime_policy_eval: 38,
+  virtual_controls_eval: 39,
+  host_stream_control_eval: 40,
+  webrtc_diagnostics_eval: 41,
+  remote_window_stage_misc_eval: 42,
+  remote_window_overlay_geometry_eval: 43,
+  remote_window_bottom_docks_eval: 44,
+  remote_window_overlay_helpers_eval: 45,
+  remote_window_message_misc_eval: 46,
 } as const;
 
 export type V3ChipColdOp = keyof typeof V3_CHIP_COLD_OPS;

@@ -72,11 +72,6 @@ export type RemoteWindowStreamTransitionResult =
   | { ok: true; plan: RemoteWindowStreamTransitionPlan }
   | { ok: false; reason: string };
 
-// Canonical state names are shared by extraction and execution; no audit-only aliases.
-// One row is one executable edge; guard and emit keys bind pure operators below.
-// STOPPING remains a supported input for API compatibility, but has no known production
-// entry or incoming transition.
-
 export function createInitialRemoteWindowStreamMemory(nowMs = Date.now()): RemoteWindowStreamMemory {
   return {
     state: 'IDLE',
@@ -100,6 +95,36 @@ export function enabledRemoteWindowStreamOperations(
   return outcome.operations;
 }
 
+interface StreamTransitionOutcome {
+  ok: boolean;
+  refusalReason: string | null;
+  nextMemory: RemoteWindowStreamMemory | null;
+  reason: string;
+  shouldFinalizeResources: boolean;
+}
+
+function projectStreamPlan(
+  fromState: RemoteWindowStreamState,
+  eventType: RemoteWindowStreamEvent['type'],
+  outcome: StreamTransitionOutcome,
+): RemoteWindowStreamTransitionResult {
+  const okPlan: RemoteWindowStreamTransitionResult | false = Boolean(outcome.ok && outcome.nextMemory) && {
+    ok: true,
+    plan: {
+      fromState,
+      nextState: outcome.nextMemory!.state,
+      eventType,
+      shouldFinalizeResources: outcome.shouldFinalizeResources,
+      reason: outcome.reason,
+      nextMemory: outcome.nextMemory!,
+    },
+  };
+  return okPlan || {
+    ok: false,
+    reason: outcome.refusalReason || `${eventType} invalid in ${fromState}`,
+  };
+}
+
 export function evaluateRemoteWindowStreamTransition(
   memory: RemoteWindowStreamMemory,
   event: RemoteWindowStreamEvent,
@@ -111,33 +136,9 @@ export function evaluateRemoteWindowStreamTransition(
       event: RemoteWindowStreamEvent;
       ctx: RemoteWindowStreamEvalContext;
     },
-    {
-      ok: boolean;
-      refusalReason: string | null;
-      nextMemory: RemoteWindowStreamMemory | null;
-      reason: string;
-      shouldFinalizeResources: boolean;
-    }
+    StreamTransitionOutcome
   >('window_stream_transition', { memory, event, ctx });
-  return (!outcome.ok || !outcome.nextMemory)
-    ? {
-        ok: false,
-        reason: outcome.refusalReason || `${event.type} invalid in ${memory.state}`,
-      }
-    : (() => {
-        const nextMemory = outcome.nextMemory;
-        return {
-          ok: true,
-          plan: {
-            fromState: memory.state,
-            nextState: nextMemory.state,
-            eventType: event.type,
-            shouldFinalizeResources: outcome.shouldFinalizeResources,
-            reason: outcome.reason,
-            nextMemory,
-          },
-        };
-      })();
+  return projectStreamPlan(memory.state, event.type, outcome);
 }
 
 export function applyRemoteWindowStreamEvent(
@@ -146,9 +147,9 @@ export function applyRemoteWindowStreamEvent(
   ctx: RemoteWindowStreamEvalContext,
 ): { memory: RemoteWindowStreamMemory; plan?: RemoteWindowStreamTransitionPlan; refusedReason?: string } {
   const result = evaluateRemoteWindowStreamTransition(memory, event, ctx);
-  return result.ok
-    ? { memory: result.plan.nextMemory, plan: result.plan }
-    : { memory, refusedReason: result.reason };
+  const okOut = result.ok && { memory: result.plan.nextMemory, plan: result.plan };
+  const errOut = !result.ok && { memory, refusedReason: result.reason };
+  return okOut || errOut || { memory };
 }
 
 export function mapRemoteWindowStreamStateToLegacyPhase(

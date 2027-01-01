@@ -293,12 +293,76 @@ describe('v3-chip-wasm zero-import bridge', () => {
     ).toMatchObject({ op: 'tool-action-route', ansiSequence: '\u001b[6~' });
   });
 
+  it('evaluates all 8 Wave A3 remote window cold ops (39..=46)', () => {
+    expect(
+      evalV3ChipCold<unknown, { spec: { ctrlKey: boolean } }>('virtual_controls_eval', {
+        op: 'parse-key-expression',
+        raw: 'Ctrl+C',
+      }).spec.ctrlKey,
+    ).toBe(true);
+
+    expect(
+      evalV3ChipCold<unknown, { source: string }>('host_stream_control_eval', {
+        op: 'resolve',
+        liveControl: null,
+        relayHostControl: null,
+      }).source,
+    ).toBe('none');
+
+    expect(
+      evalV3ChipCold<unknown, { action: string }>('webrtc_diagnostics_eval', {
+        op: 'peer-state-action',
+        connectionState: 'disconnected',
+      }).action,
+    ).toBe('start-grace');
+
+    expect(
+      evalV3ChipCold<unknown, { pixels: { width: number; height: number } }>(
+        'remote_window_stage_misc_eval',
+        { op: 'compute-display-pixels', screenW: 390, screenH: 844, devicePixelRatio: 2 },
+      ).pixels,
+    ).toEqual({ width: 780, height: 1688 });
+
+    expect(
+      evalV3ChipCold<unknown, { value: number }>('remote_window_overlay_geometry_eval', {
+        op: 'clamp-float',
+        value: 20,
+        min: 0,
+        max: 10,
+      }).value,
+    ).toBe(10);
+
+    expect(
+      evalV3ChipCold<unknown, { order: string }>('remote_window_bottom_docks_eval', {
+        op: 'quick-strip-order',
+        imeOpen: true,
+      }).order,
+    ).toBe('user-first');
+
+    expect(
+      evalV3ChipCold<unknown, { mode: string }>('remote_window_overlay_helpers_eval', {
+        op: 'locked-mode',
+        phase: 'targetLocked',
+        mode: 'floating',
+      }).mode,
+    ).toBe('locked-floating');
+
+    expect(
+      typeof evalV3ChipCold<unknown, { allowed: boolean }>('remote_window_message_misc_eval', {
+        op: 'can-pipeline-reliable-input',
+        inFlightKinds: ['key'],
+        nextKind: 'key',
+        sameScope: true,
+      }).allowed,
+    ).toBe('boolean');
+  });
+
   it('fails closed on unknown op names and updates diagnostics', () => {
     expect(() => evalV3ChipCold('nonexistent_op' as V3ChipColdOp, {})).toThrow(
       'ZTERM_V3_CHIP_WASM_UNKNOWN_OP:nonexistent_op',
     );
     const diag = getV3ChipWasmDiagnostics();
-    expect(diag.callCount).toBeGreaterThanOrEqual(30);
-    expect(diag.lastOp).toBe('live_tui_runtime_policy_eval');
+    expect(diag.callCount).toBeGreaterThanOrEqual(38);
+    expect(diag.lastOp).toBe('remote_window_message_misc_eval');
   });
 });

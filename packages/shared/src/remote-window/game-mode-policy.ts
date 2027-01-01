@@ -1,4 +1,5 @@
 // @policy-table
+import { makeV3Chip } from '../chips/v3-chip-wasm.js';
 import { createStorageSchemaTable, createTypedSignalChannel } from '../fsm/storage-schema-table';
 import { evalNetworkWasm } from './zterm-network-wasm';
 import type { RemoteWindowInputEventPayload } from '../connection/protocol';
@@ -18,6 +19,11 @@ export interface GameModePolicyDecision {
   readonly maxFrameAgeMs: number;
   readonly forceHardwareKeyboard: boolean;
 }
+
+const evalStageMiscChip = makeV3Chip<
+  Record<string, unknown>,
+  Record<string, unknown>
+>('remote_window_stage_misc_eval');
 
 export function resolveGameModePolicy(
   gameMode: boolean,
@@ -43,17 +49,18 @@ export function resolveGameModeCapturePolicy(gameMode: boolean): GameModeCapture
 }
 
 function computeDisplayPixels(screen: Screen): { widthPx: number; heightPx: number } | null {
-  const dpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
-  const rawW = Number(screen.width) * dpr;
-  const rawH = Number(screen.height) * dpr;
-  return Number.isFinite(rawW) && Number.isFinite(rawH) && rawW > 0 && rawH > 0
-    ? { widthPx: Math.round(rawW), heightPx: Math.round(rawH) }
-    : null;
+  const out = evalStageMiscChip({
+    op: 'compute-display-pixels',
+    screenW: Number(screen.width),
+    screenH: Number(screen.height),
+    devicePixelRatio: Number(window.devicePixelRatio),
+  }) as { pixels: { width: number; height: number } | null };
+  return (out.pixels && { widthPx: out.pixels.width, heightPx: out.pixels.height }) || null;
 }
 
 export function readClientTargetDisplayPixels(): { widthPx: number; heightPx: number } | null {
-  const screen = typeof window === 'undefined' ? null : window.screen;
-  return screen ? computeDisplayPixels(screen) : null;
+  const screen = (typeof window !== 'undefined' && window.screen) || null;
+  return (screen && computeDisplayPixels(screen)) || null;
 }
 
 export function resolveGameModeCaptureBounds(options: {
@@ -121,21 +128,15 @@ export interface WebGamepadLike {
 
 export type RemoteGamepadInputEvent = Extract<RemoteWindowInputEventPayload['event'], { kind: 'gamepad' }>;
 
-function scaleGamepadAxisValue(value: number, invertY: boolean, deadzone: number): number {
-  const clamped = Math.max(-1, Math.min(1, value));
-  const rescaled = ((Math.abs(clamped) - deadzone) / (1 - deadzone)) * Math.sign(clamped);
-  const oriented = invertY ? -rescaled : rescaled;
-  return Math.abs(clamped) < deadzone
-    ? 0
-    : oriented >= 0
-      ? Math.min(32767, Math.round(oriented * 32767))
-      : Math.max(-32768, Math.round(oriented * 32768));
-}
-
 export function normalizeGamepadAxis(value: number | undefined, invertY: boolean, deadzone = 0.08): number {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? scaleGamepadAxisValue(value, invertY, deadzone)
-    : 0;
+  const safeVal = (typeof value === 'number' && Number.isFinite(value) && value) || undefined;
+  const out = evalStageMiscChip({
+    op: 'normalize-gamepad-axis',
+    value: safeVal,
+    invertY: Boolean(invertY),
+    deadzone,
+  }) as { axis: number };
+  return out.axis;
 }
 
 export function projectWebGamepadToInputEvent(
@@ -167,15 +168,16 @@ export function areGamepadEventsEqual(
   a: RemoteGamepadInputEvent | null | undefined,
   b: RemoteGamepadInputEvent | null | undefined,
 ): boolean {
-  return a && b
-    ? a.padIndex === b.padIndex
-      && a.connected === b.connected
-      && a.buttons === b.buttons
-      && a.leftTrigger === b.leftTrigger
-      && a.rightTrigger === b.rightTrigger
-      && a.thumbLx === b.thumbLx
-      && a.thumbLy === b.thumbLy
-      && a.thumbRx === b.thumbRx
-      && a.thumbRy === b.thumbRy
-    : false;
+  return Boolean(
+    a && b
+    && a.padIndex === b.padIndex
+    && a.connected === b.connected
+    && a.buttons === b.buttons
+    && a.leftTrigger === b.leftTrigger
+    && a.rightTrigger === b.rightTrigger
+    && a.thumbLx === b.thumbLx
+    && a.thumbLy === b.thumbLy
+    && a.thumbRx === b.thumbRx
+    && a.thumbRy === b.thumbRy,
+  );
 }

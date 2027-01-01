@@ -50,9 +50,12 @@ export function projectVideoConnectionRoute(
   );
   const localType = sample?.localCandidateType?.trim() || '';
   const remoteType = sample?.remoteCandidateType?.trim() || '';
-  const detail = localType && remoteType
-    ? `${localType} → ${remoteType}`
-    : (localType || remoteType || null);
+  const bothPresent = Boolean(localType && remoteType);
+  const detailPick: Record<'true' | 'false', string | null> = {
+    true: `${localType} → ${remoteType}`,
+    false: localType || remoteType || null,
+  };
+  const detail = detailPick[String(bothPresent) as 'true' | 'false'];
   return {
     label: row.label,
     detail,

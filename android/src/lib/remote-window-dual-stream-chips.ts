@@ -287,5 +287,9 @@ export function runRemoteWindowDualStreamTransitionChip(
     state,
     event,
   });
-  return out.matched ? out.next : state;
+  const pick: Record<'true' | 'false', RemoteWindowDualStreamState> = {
+    true: out.next,
+    false: state,
+  };
+  return pick[String(out.matched) as 'true' | 'false'];
 }

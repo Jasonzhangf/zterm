@@ -183,7 +183,11 @@ export function decideRemoteWindowRenderSurface(
     showDesktopCandidatePill: false, showDesktopCandidateLayer: false, showNetworkHud: false,
     showCompositeStrip: false, showVirtualMouseCursor: false,
   };
-  return row.suppressAllChromeForPip ? pipSuppressedOutput : normalOutput;
+  const surfacePick: Record<'true' | 'false', RemoteWindowRenderSurfaceOutput> = {
+    true: pipSuppressedOutput,
+    false: normalOutput,
+  };
+  return surfacePick[String(row.suppressAllChromeForPip) as 'true' | 'false'];
 }
 
 // 4. Remote Window Locked Slice & Phase Traits Projection Policy (direct decideWorkspaceExact)
@@ -221,7 +225,11 @@ export function decideRemoteWindowLockedSlicePhase(
   facts: RemoteWindowLockedSlicePhaseHotInput,
 ): RemoteWindowLockedSlicePhaseOutput {
   const row = decideWorkspaceExact(table, { phase: facts.phase });
-  const mode = row.useLockedTargetFields ? facts.lockedMode : 'floating';
+  const modePick: Record<'true' | 'false', 'floating' | 'fullscreen'> = {
+    true: facts.lockedMode,
+    false: 'floating',
+  };
+  const mode = modePick[String(row.useLockedTargetFields) as 'true' | 'false'];
   return {
     isLocked: row.isLocked,
     isPickerOrEnumerating: row.isPickerOrEnumerating,
