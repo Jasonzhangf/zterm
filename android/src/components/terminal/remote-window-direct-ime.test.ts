@@ -339,7 +339,7 @@ describe('remote-window-direct-ime operators', () => {
       nowMs: 2500,
     })).toMatchObject({ action: 'flush-now', delayMs: 0 });
 
-    // Single Backspace inside recent burst window stages 850ms.
+    // Single Backspace inside recent burst window (400ms) stages 180ms.
     expect(decideDirectImeStabilizeAction({
       hasPendingWork: true,
       hasTrailingEnter: false,
@@ -348,10 +348,10 @@ describe('remote-window-direct-ime operators', () => {
       hadPendingBefore: false,
       revisionCount: 0,
       lastFlushAtMs: 1000,
-      nowMs: 1500,
+      nowMs: 1200,
     })).toMatchObject({ action: 'stage-burst', delayMs: DIRECT_IME_STABILIZE_BURST_MS });
 
-    // Initial multi-char CJK voice segment stages 450ms.
+    // Initial multi-char CJK voice segment stages 60ms.
     expect(decideDirectImeStabilizeAction({
       hasPendingWork: true,
       hasTrailingEnter: false,
@@ -363,7 +363,7 @@ describe('remote-window-direct-ime operators', () => {
       nowMs: 1000,
     })).toMatchObject({ action: 'stage-initial', delayMs: DIRECT_IME_STABILIZE_INITIAL_MS });
 
-    // Follow-up voice revision stages 850ms.
+    // Follow-up voice revision stages 180ms.
     expect(decideDirectImeStabilizeAction({
       hasPendingWork: true,
       hasTrailingEnter: false,
@@ -375,7 +375,7 @@ describe('remote-window-direct-ime operators', () => {
       nowMs: 1200,
     })).toMatchObject({ action: 'stage-burst', delayMs: DIRECT_IME_STABILIZE_BURST_MS });
 
-    // Bulk delete stages 850ms.
+    // Bulk delete stages 180ms.
     expect(decideDirectImeStabilizeAction({
       hasPendingWork: true,
       hasTrailingEnter: false,

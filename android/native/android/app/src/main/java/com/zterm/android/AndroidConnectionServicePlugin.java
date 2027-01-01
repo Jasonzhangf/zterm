@@ -72,15 +72,20 @@ public final class AndroidConnectionServicePlugin extends Plugin {
     }
 
     private boolean serviceBound;
+    private volatile AndroidConnectionService boundService;
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
             serviceBound = true;
+            if (binder instanceof AndroidConnectionService.LocalBinder) {
+                boundService = ((AndroidConnectionService.LocalBinder) binder).getService();
+            }
         }
 
         @Override
         public void onServiceDisconnected(ComponentName name) {
             serviceBound = false;
+            boundService = null;
         }
     };
     private final AndroidConnectionServiceListener serviceListener = new AndroidConnectionServiceListener() {
@@ -132,6 +137,7 @@ public final class AndroidConnectionServicePlugin extends Plugin {
         if (serviceBound) {
             getContext().unbindService(serviceConnection);
             serviceBound = false;
+            boundService = null;
         }
         AndroidConnectionService.unregisterListenerForTests(serviceListener);
         super.handleOnDestroy();
@@ -311,6 +317,14 @@ public final class AndroidConnectionServicePlugin extends Plugin {
     }
 
     private void sendCommand(AndroidConnectionCommand command) {
+        AndroidConnectionService service = boundService;
+        if (service != null && service.applyCommand(command)) {
+            return;
+        }
+        if (AndroidConnectionService.applyCommandIfRunning(command)) {
+            bindToStartedService();
+            return;
+        }
         Intent intent = new Intent(getContext(), AndroidConnectionService.class);
         intent.setAction(AndroidConnectionService.ACTION_COMMAND);
         try {

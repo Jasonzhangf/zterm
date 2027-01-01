@@ -1,5 +1,6 @@
 import {
   DIRECT_IME_MAX_BACKSPACE_BURST,
+  DIRECT_IME_MAX_HOLD_MS,
   applyDirectImeStagingEdit,
   createEmptyDirectImeStagingState,
   decideDirectImeStabilizeAction,
@@ -99,6 +100,7 @@ export function createDirectImeStabilizerRuntime(
   const nowFn = options.now ?? defaultNow;
   let state: DirectImeStagingState = createEmptyDirectImeStagingState();
   let timerId: ReturnType<typeof setTimeout> | null = null;
+  let pendingSinceMs = 0;
   let lastSource: DirectImeCommitSource = 'proxy';
   let disposed = false;
 
@@ -124,6 +126,7 @@ export function createDirectImeStabilizerRuntime(
   };
 
   const commitFlushed = (appendEnter: boolean): void => {
+    pendingSinceMs = 0;
     const nowMs = nowFn();
     const flushed = resolveDirectImeStagingFlush(state, nowMs);
     state = appendEnter
@@ -179,8 +182,22 @@ export function createDirectImeStabilizerRuntime(
         lastFlushAtMs: prevState.lastFlushAtMs,
         nowMs,
       });
+      const stageWithCap = (): void => {
+        if (!hadPendingBefore || pendingSinceMs === 0) {
+          pendingSinceMs = nowMs;
+        }
+        const remainingHoldMs = Math.max(0, DIRECT_IME_MAX_HOLD_MS - (nowMs - pendingSinceMs));
+        const cappedDelayMs = Math.min(decision.delayMs, remainingHoldMs);
+        if (cappedDelayMs <= 0) {
+          commitFlushed(false);
+          return;
+        }
+        publishPreview();
+        scheduleFlush(cappedDelayMs);
+      };
       const handlers: Record<DirectImeStabilizeAction, () => void> = {
         noop: () => {
+          pendingSinceMs = 0;
           remoteWindowDirectImePreviewSignalChannel.clearForOwner(options.ownerId);
         },
         'flush-now': () => {
@@ -189,14 +206,8 @@ export function createDirectImeStabilizerRuntime(
         'flush-and-enter': () => {
           commitFlushed(true);
         },
-        'stage-initial': () => {
-          publishPreview();
-          scheduleFlush(decision.delayMs);
-        },
-        'stage-burst': () => {
-          publishPreview();
-          scheduleFlush(decision.delayMs);
-        },
+        'stage-initial': stageWithCap,
+        'stage-burst': stageWithCap,
       };
       handlers[decision.action]();
     },
@@ -214,6 +225,7 @@ export function createDirectImeStabilizerRuntime(
 
     clearPending(): void {
       clearTimer();
+      pendingSinceMs = 0;
       state = discardDirectImeStagingPending(state);
       remoteWindowDirectImePreviewSignalChannel.clearForOwner(options.ownerId);
       options.onDiscard?.(state.remoteCommittedTail);
@@ -224,6 +236,7 @@ export function createDirectImeStabilizerRuntime(
         runtime.flushNow(false);
       }
       clearTimer();
+      pendingSinceMs = 0;
       state = createEmptyDirectImeStagingState();
       remoteWindowDirectImePreviewSignalChannel.clearForOwner(options.ownerId);
     },
@@ -235,6 +248,7 @@ export function createDirectImeStabilizerRuntime(
     dispose(): void {
       disposed = true;
       clearTimer();
+      pendingSinceMs = 0;
       remoteWindowDirectImePreviewSignalChannel.clearForOwner(options.ownerId);
     },
   };

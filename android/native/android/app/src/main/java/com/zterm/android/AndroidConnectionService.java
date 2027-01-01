@@ -113,6 +113,7 @@ public class AndroidConnectionService extends Service {
     static final int SEND_RETRY_MAX = 3;
     static final long SEND_RETRY_DELAY_MS = 200L;
     static final long PHYSICAL_ERROR_DEBOUNCE_MS = 5_000L;
+    static final long SERVER_ACTIVITY_SNAPSHOT_THROTTLE_MS = 2_000L;
     static final long WEBSOCKET_CANDIDATE_TIMEOUT_MS = 2_500L;
     static final long TAILSCALE_CANDIDATE_TIMEOUT_MS = 1_500L;
     static final long TAILSCALE_LIVENESS_PROBE_TIMEOUT_MS = 1_500L;
@@ -134,6 +135,11 @@ public class AndroidConnectionService extends Service {
 
     static boolean isRunning() {
         return activeInstance != null;
+    }
+
+    static boolean applyCommandIfRunning(AndroidConnectionCommand command) {
+        AndroidConnectionService instance = activeInstance;
+        return instance != null && instance.applyCommand(command);
     }
 
     static void notifyForegroundPause() {
@@ -1191,6 +1197,7 @@ public class AndroidConnectionService extends Service {
         private boolean relayStartedThisAttempt = false;
         volatile RouteCandidateDiagnostic activeMuxReadyCandidate;
         volatile RouteCandidateDiagnostic activeRtcCandidate;
+        private long lastServerActivitySnapshotAt = 0L;
         private long cachedLocalSubnetsEpoch = -1L;
         private long cachedLocalSubnetsAtMs = 0L;
         private List<int[]> cachedLocalIpv4Subnets = null;
@@ -2907,8 +2914,14 @@ public class AndroidConnectionService extends Service {
             completeNetworkTransitionProbeIfActive(lastActivityAt);
             physicalErrorFirstAtMillis = 0L;
             physicalErrorProjected = false;
-            stateMachine.dispatch(AndroidConnectionServiceEvent.serverActivity(
-                generation, lastActivityAt), lastActivityAt);
+            boolean hasProjectedError = stateMachine != null && stateMachine.readSnapshot().error != null;
+            if (lastServerActivitySnapshotAt == 0L
+                || (lastActivityAt - lastServerActivitySnapshotAt) >= SERVER_ACTIVITY_SNAPSHOT_THROTTLE_MS
+                || hasProjectedError) {
+                lastServerActivitySnapshotAt = lastActivityAt;
+                stateMachine.dispatch(AndroidConnectionServiceEvent.serverActivity(
+                    generation, lastActivityAt), lastActivityAt);
+            }
         }
 
         private void send(JSONObject frame) {
@@ -4184,6 +4197,7 @@ public class AndroidConnectionService extends Service {
         }
 
         private void closeCurrent(String reason) {
+            lastServerActivitySnapshotAt = 0L;
             cancelForegroundResumeProbeTimeout();
             cancelNetworkTransitionProbeTimeout();
             cancelDeferredCommit(true, reason);

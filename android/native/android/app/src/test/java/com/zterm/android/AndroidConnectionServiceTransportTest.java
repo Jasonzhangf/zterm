@@ -4904,4 +4904,71 @@ public final class AndroidConnectionServiceTransportTest {
             AndroidConnectionService.resetForTests();
         }
     }
+
+    @Test
+    public void applyCommandIfRunningDispatchesDirectlyToWorkerWithoutStartCommand() throws Exception {
+        AndroidConnectionService.resetForTests();
+        try {
+            AndroidConnectionCommand cmd = AndroidConnectionCommand.recoverTarget("daemon=fast", "typing-test", false);
+            assertFalse("when no service instance is active, fast path must return false",
+                AndroidConnectionService.applyCommandIfRunning(cmd));
+
+            AndroidConnectionService service = new AndroidConnectionService();
+            setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
+            Field activeField = AndroidConnectionService.class.getDeclaredField("activeInstance");
+            activeField.setAccessible(true);
+            activeField.set(null, service);
+
+            assertTrue("active service instance must accept in-process command directly",
+                AndroidConnectionService.applyCommandIfRunning(cmd));
+        } finally {
+            Field activeField = AndroidConnectionService.class.getDeclaredField("activeInstance");
+            activeField.setAccessible(true);
+            activeField.set(null, null);
+            AndroidConnectionService.resetForTests();
+        }
+    }
+
+    @Test
+    public void recordServerActivityThrottlesRepeatedSnapshotBroadcastsWithinWindow() throws Exception {
+        AndroidConnectionService.resetForTests();
+        AtomicInteger snapshotEvents = new AtomicInteger();
+        try {
+            AndroidConnectionService service = new AndroidConnectionService();
+            Object runtime = newRuntime(service);
+            AndroidConnectionStateMachine sm = new AndroidConnectionStateMachine(
+                snapshot -> snapshotEvents.incrementAndGet());
+            sm.dispatch(AndroidConnectionServiceEvent.bindTarget(target()), 1L);
+            sm.dispatch(AndroidConnectionServiceEvent.transportOpening("gen-1"), 2L);
+            sm.dispatch(AndroidConnectionServiceEvent.muxReady(
+                "gen-1",
+                "{\"version\":1,\"capabilities\":{\"channelEnvelope\":true,\"targetMessages\":true}}"),
+                3L);
+            snapshotEvents.set(0);
+            setField(runtime, "stateMachine", sm);
+            setField(runtime, "generation", "gen-1");
+            setField(runtime, "lastServerActivitySnapshotAt", 0L);
+
+            Method recordServerActivity = runtime.getClass().getDeclaredMethod("recordServerActivity");
+            recordServerActivity.setAccessible(true);
+
+            recordServerActivity.invoke(runtime);
+            assertEquals("first server activity must publish a snapshot", 1, snapshotEvents.get());
+            long firstSnapshotAt = (Long) field(runtime, "lastServerActivitySnapshotAt");
+            assertTrue(firstSnapshotAt > 0L);
+
+            recordServerActivity.invoke(runtime);
+            recordServerActivity.invoke(runtime);
+            assertEquals("burst server activity within throttle window must not republish snapshots",
+                1, snapshotEvents.get());
+
+            setField(runtime, "lastServerActivitySnapshotAt",
+                firstSnapshotAt - AndroidConnectionService.SERVER_ACTIVITY_SNAPSHOT_THROTTLE_MS - 1L);
+            recordServerActivity.invoke(runtime);
+            assertEquals("server activity after throttle window must publish a snapshot",
+                2, snapshotEvents.get());
+        } finally {
+            AndroidConnectionService.resetForTests();
+        }
+    }
 }
