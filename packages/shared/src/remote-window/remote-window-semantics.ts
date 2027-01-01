@@ -1,4 +1,5 @@
 // @policy-table
+import { evalV3ChipCold, makeV3Chip } from '../chips/v3-chip-wasm.js';
 import type {
   RemoteWindowStreamRect,
   RemoteWindowStreamTargetManifest,
@@ -91,6 +92,11 @@ export const REMOTE_WINDOW_QUALITY_PRESETS: Record<
 export const REMOTE_WINDOW_REF_4K_PIXELS = 3840 * 2160;
 export const REMOTE_WINDOW_REF_4K30_SHARP_BPS = 22_000_000;
 
+const evalSemanticsMiscChip = makeV3Chip<
+  Record<string, unknown>,
+  Record<string, unknown>
+>('rw_semantics_misc_eval');
+
 type RawSemanticsRect = { x: number; y: number; width: number; height: number };
 
 function toSurfaceRect(rect: RawSemanticsRect): RemoteWindowSurfaceRect {
@@ -121,8 +127,6 @@ export function computeResolutionScaledBitrateBps(
   >('window_stream_bitrate', { preset, width, height, fps }).bitrateBps;
 }
 
-// Apply the floor and ceiling once to the encoded stream. A workspace can
-// contain several source windows, with no encoded detail in the empty cells.
 export function computePixelBudgetBitrateBps(
   preset: RemoteWindowQualityPreset,
   pixels: number,
@@ -150,10 +154,6 @@ export interface RemoteWindowIceDirectTierPlan {
   readonly ip: string | null;
 }
 
-/**
- * Classifies an ICE candidate into a direct-first staggered release tier so shared
- * /24 LAN candidates race without contention against cross-subnet Wi-Fi, Tailscale, or TURN.
- */
 export function classifyIceCandidateDirectTier(
   candidateStr: string,
   preferredHostIp?: string | null,
@@ -206,16 +206,20 @@ export function resolveDynamicPlayoutDelay(
   );
 }
 
+interface ReceiverHintTarget {
+  playoutDelayHint?: number | null;
+  jitterBufferTarget?: number | null;
+}
+
 function assignReceiverNumericHint(
-  receiver: { playoutDelayHint?: number | null; jitterBufferTarget?: number | null },
+  receiver: ReceiverHintTarget,
   key: 'playoutDelayHint' | 'jitterBufferTarget',
   value: number,
 ): void {
   try {
-    const supported = key in receiver;
-    receiver[key] = supported ? value : receiver[key];
-  } catch {
-    // ignore unsupported WebRTC implementation
+    (key in receiver) && (receiver[key] = value);
+  } catch (err) {
+    void err;
   }
 }
 
@@ -225,39 +229,30 @@ export function applyVideoReceiverPlayoutBuffer(
   pathKind: RemoteWindowPlayoutPathKind = 'unknown',
   gameMode = false,
 ): number {
-  const delaySec = gameMode
-    ? resolveGameModePolicy(true, pathKind).playoutDelaySec
-    : evalPlayoutDelay(pathKind, preset);
-  const target = receiver && typeof receiver === 'object'
-    ? (receiver as { playoutDelayHint?: number | null; jitterBufferTarget?: number | null })
-    : null;
-  const apply = target
-    ? () => {
-        assignReceiverNumericHint(target, 'playoutDelayHint', delaySec);
-        assignReceiverNumericHint(target, 'jitterBufferTarget', Math.round(delaySec * 1000));
-      }
-    : () => undefined;
-  apply();
+  const delaySec = (gameMode && resolveGameModePolicy(true, pathKind).playoutDelaySec)
+    || ((!gameMode && evalPlayoutDelay(pathKind, preset)) || 0);
+  const isObj = Boolean(receiver && typeof receiver === 'object');
+  const target: ReceiverHintTarget | null = (isObj && (receiver as ReceiverHintTarget)) || null;
+  target && assignReceiverNumericHint(target, 'playoutDelayHint', delaySec);
+  target && assignReceiverNumericHint(target, 'jitterBufferTarget', Math.round(delaySec * 1000));
   return delaySec;
 }
 
 export function isDesktopDisplayTargetId(value: string | null | undefined): boolean {
-const id = value?.trim() ?? '';
-return id.startsWith('display:')
-  || id.startsWith('screen:')
-  || id.startsWith('monitor:')
-  || id.includes(':display:');
+  return (evalSemanticsMiscChip({
+    op: 'is-desktop-display-target',
+    value: value ?? null,
+  }) as { isDesktop: boolean }).isDesktop;
 }
 
 export function isDesktopDisplayTarget(
   target: RemoteWindowStreamTargetManifest | null | undefined,
 ): boolean {
-  return target
-    ? evalNetworkWasm<{ target: RemoteWindowStreamTargetManifest; groupByPid: boolean }, { isDesktop: boolean }>(
-        'window_semantics_target',
-        { target, groupByPid: false },
-      ).isDesktop
-    : false;
+  const out = (target && evalNetworkWasm<{ target: RemoteWindowStreamTargetManifest; groupByPid: boolean }, { isDesktop: boolean }>(
+    'window_semantics_target',
+    { target, groupByPid: false },
+  ).isDesktop) || false;
+  return out;
 }
 
 export function remoteWindowTargetArea(target: RemoteWindowStreamTargetManifest): number {
@@ -287,6 +282,16 @@ export function getRemoteWindowAppGroupId(
   }).groupId ?? null;
 }
 
+interface RawAppGroupEntry {
+  groupId: string;
+  label: string;
+  appBundleId: string;
+  pid: number;
+  title: string;
+  targetIndices: number[];
+  compositeTargetIndex?: number;
+}
+
 export function buildRemoteWindowAppTargetGroups(
   targets: RemoteWindowStreamTargetManifest[],
   options?: { groupByPid?: boolean; sortByArea?: boolean },
@@ -297,42 +302,33 @@ export function buildRemoteWindowAppTargetGroups(
       groupByPid: boolean;
       sortByArea: boolean;
     },
-    {
-      groups: Array<{
-        groupId: string;
-        label: string;
-        appBundleId: string;
-        pid: number;
-        title: string;
-        targetIndices: number[];
-        compositeTargetIndex?: number;
-      }>;
-    }
+    { groups: RawAppGroupEntry[] }
   >('window_semantics_groups', {
     targets,
     groupByPid: Boolean(options?.groupByPid),
     sortByArea: Boolean(options?.sortByArea),
   });
-  return outcome.groups.map((group) => ({
-    groupId: group.groupId,
-    label: group.label,
-    appBundleId: group.appBundleId,
-    pid: group.pid,
-    title: group.title,
-    targets: group.targetIndices
-      .map((index) => targets[index])
-      .filter((target): target is RemoteWindowStreamTargetManifest => Boolean(target)),
-    compositeTarget:
-      typeof group.compositeTargetIndex === 'number'
-        ? targets[group.compositeTargetIndex] ?? null
-        : null,
-  }));
+  function pushTargetAt(acc: RemoteWindowStreamTargetManifest[], index: number): RemoteWindowStreamTargetManifest[] {
+    const item = targets[index];
+    item && acc.push(item);
+    return acc;
+  }
+  function hydrateGroup(group: RawAppGroupEntry): RemoteWindowAppTargetGroup {
+    const hasComp = typeof group.compositeTargetIndex === 'number';
+    const compositeTarget = (hasComp && (targets[group.compositeTargetIndex!] ?? null)) || null;
+    return {
+      groupId: group.groupId,
+      label: group.label,
+      appBundleId: group.appBundleId,
+      pid: group.pid,
+      title: group.title,
+      targets: group.targetIndices.reduce(pushTargetAt, []),
+      compositeTarget,
+    };
+  }
+  return Array.from(outcome.groups, hydrateGroup);
 }
 
-/**
- * Unified default target selection: prefer remembered target if present,
- * otherwise default to fullscreen desktop (RustDesk baseline) before app windows.
- */
 export function resolveDefaultRemoteWindowTarget(
   targets: RemoteWindowStreamTargetManifest[],
   rememberedTargetId?: string | null,
@@ -344,7 +340,8 @@ export function resolveDefaultRemoteWindowTarget(
     targets,
     rememberedTargetId: rememberedTargetId ?? null,
   });
-  return typeof outcome.targetIndex === 'number' ? targets[outcome.targetIndex] ?? null : null;
+  const hasIdx = typeof outcome.targetIndex === 'number';
+  return (hasIdx && (targets[outcome.targetIndex!] ?? null)) || null;
 }
 
 export function resolveRemoteWindowSourceRect(
@@ -393,11 +390,11 @@ export function resolveRenderedMediaContentRect(
   >('window_media_content_rect', {
     surfaceLeft: surfaceRect.left,
     surfaceTop: surfaceRect.top,
-    mediaRect: mediaRect ? fromSurfaceRect(mediaRect) : null,
+    mediaRect: (mediaRect && fromSurfaceRect(mediaRect)) || null,
     intrinsicWidth,
     intrinsicHeight,
   });
-  return outcome.rect ? toSurfaceRect(outcome.rect) : null;
+  return (outcome.rect && toSurfaceRect(outcome.rect)) || null;
 }
 
 export type RemoteWindowVerticalAlign = 'center' | 'top';
@@ -489,11 +486,6 @@ export interface RemoteWindowNormalizedCropRect {
   nh: number;
 }
 
-/**
- * Atomic cross-platform operator: given a tiled layout and the viewer's wanted
- * target IDs, resolves the normalized [0, 1] bounding crop rect inside the shared
- * video stream. Returns null if the viewer wants the full stream.
- */
 export function resolveRemoteTiledViewerCropRect(params: {
   slots: ReadonlyArray<{ targetId: string; pid: number; windowId: number; nx: number; ny: number; nw: number; nh: number }> | undefined;
   wantedTargetIds: ReadonlyArray<string>;
@@ -514,10 +506,6 @@ export function resolveRemoteTiledViewerCropRect(params: {
   return outcome.crop ?? null;
 }
 
-/**
- * Atomic cross-platform operator: builds 2-row x N-column grid preview slots
- * preserving each app window's original width/height for 1:1 aspect-locked preview.
- */
 export function buildRemoteWindowPreviewSlots<
   T extends {
     streamTargetId: string;
@@ -562,6 +550,34 @@ export function buildRemoteWindowPreviewSlots<
   >('window_preview_slots', { targets }).slots;
 }
 
+interface VideoProfileSourceResp {
+  dpr: number;
+  hasCaptureResolution: boolean;
+  unclampedWidth: number;
+  unclampedHeight: number;
+}
+
+interface FinalizeVideoProfileResp {
+  preferenceIsSmooth: boolean;
+  maxBitrateBps: number;
+  maxFrameRateFps: number;
+  maxCaptureWidth: number;
+  maxCaptureHeight: number;
+  maxFrameAgeMs: number;
+  interactionActive: boolean;
+  overviewMaxBitrateBps: number;
+  overviewMaxFrameRateFps: number;
+  keyframeIntervalSec: number;
+  bitrateRefWidth: number;
+  bitrateRefHeight: number;
+  gameMode: boolean;
+}
+
+const PREF_BY_IS_SMOOTH: Readonly<Record<'true' | 'false', 'smooth' | 'quality'>> = {
+  true: 'smooth',
+  false: 'quality',
+};
+
 export function resolveRemoteWindowVideoProfile(
   preset: RemoteWindowQualityPreset,
   surfaceSize: RemoteWindowSurfaceSize,
@@ -580,83 +596,84 @@ export function resolveRemoteWindowVideoProfile(
   const cfg = REMOTE_WINDOW_QUALITY_PRESETS[preset];
   const gameMode = options?.gameMode === true;
   const resolutionMode = options?.resolutionMode ?? 'native';
-  const dpr = Number.isFinite(options?.devicePixelRatio) && (options?.devicePixelRatio ?? 0) > 0
-    ? Math.min(3, Math.max(1, options!.devicePixelRatio!))
-    : 1;
-  const rawWidth = cfg.maxCaptureWidth ?? Math.max(320, Math.min(3840, Math.round(surfaceSize.width * dpr)));
-  const rawHeight = cfg.maxCaptureHeight ?? Math.max(240, Math.min(2160, Math.round(surfaceSize.height * dpr)));
-  const capRes = options?.captureResolution;
-  const hasCapRes = Boolean(capRes && capRes.width > 0 && capRes.height > 0);
-  const unclampedSource = resolutionMode === 'native'
-    ? { width: rawWidth, height: rawHeight }
-    : hasCapRes
-      ? {
-          width: Math.max(320, Math.min(3840, Math.round(capRes!.width))),
-          height: Math.max(240, Math.min(2160, Math.round(capRes!.height))),
-        }
-      : { width: 3840, height: 2160 };
+  const resolutionIsNative = resolutionMode === 'native';
+  const src = evalV3ChipCold<Record<string, unknown>, VideoProfileSourceResp>('rw_semantics_misc_eval', {
+    op: 'video-profile-source',
+    preset,
+    surfaceWidth: surfaceSize.width,
+    surfaceHeight: surfaceSize.height,
+    devicePixelRatio: options?.devicePixelRatio ?? null,
+    captureWidth: options?.captureResolution?.width ?? null,
+    captureHeight: options?.captureResolution?.height ?? null,
+    resolutionIsNative,
+  });
   const resolvedSize = resolveRemoteWindowStreamResolution({
-    sourceSize: unclampedSource,
+    sourceSize: { width: src.unclampedWidth, height: src.unclampedHeight },
     qualityPreset: preset,
     resolutionMode,
   });
-  const width = resolvedSize.width;
-  const height = resolvedSize.height;
-  const gamePolicy = gameMode ? resolveGameModePolicy(true, 'lan') : null;
-  const maxFpsCap = gamePolicy ? gamePolicy.maxFpsCap : resolveGameModePolicy(false).maxFpsCap;
-  const maxFrameRateFps = Number.isFinite(options?.maxFrameRateFps) && (options?.maxFrameRateFps ?? 0) >= 1
-    ? Math.min(maxFpsCap, Math.round(options!.maxFrameRateFps!))
-    : (gamePolicy ? gamePolicy.defaultFps : cfg.targetFps);
-  const bitrateRefW = resolutionMode !== 'native'
-    ? width
-    : hasCapRes
-      ? capRes!.width
-      : surfaceSize.width > 0
-        ? Math.min(3840, Math.round(surfaceSize.width * dpr))
-        : width;
-  const bitrateRefH = resolutionMode !== 'native'
-    ? height
-    : hasCapRes
-      ? capRes!.height
-      : surfaceSize.height > 0
-        ? Math.min(2160, Math.round(surfaceSize.height * dpr))
-        : height;
-  const maxBpsCap = gamePolicy ? gamePolicy.maxBitrateCapBps : (maxFrameRateFps > 30 ? 80_000_000 : 30_000_000);
-  const maxBitrateBps = Number.isFinite(options?.maxBitrateBps) && (options?.maxBitrateBps ?? 0) >= 500_000
-    ? Math.min(maxBpsCap, Math.round(options!.maxBitrateBps!))
-    : computeResolutionScaledBitrateBps(preset, bitrateRefW, bitrateRefH, maxFrameRateFps);
-  const keyframeIntervalSec = Number.isFinite(options?.keyframeIntervalSec) && (options?.keyframeIntervalSec ?? 0) >= 1
-    ? Math.min(30, Math.round(options!.keyframeIntervalSec!))
-    : (gamePolicy ? gamePolicy.keyframeIntervalSec : cfg.keyframeIntervalSec);
-  const preferredCodec = options?.preferredCodec ?? cfg.preferredCodec;
+  const gamePolicy = (gameMode && resolveGameModePolicy(true, 'lan')) || null;
+  const normalMaxFpsCap = resolveGameModePolicy(false).maxFpsCap;
+  const prelimFps = (Number.isFinite(options?.maxFrameRateFps) && (options?.maxFrameRateFps ?? 0) >= 1 && Math.min((gamePolicy?.maxFpsCap ?? normalMaxFpsCap), Math.round(options!.maxFrameRateFps!)))
+    || (gamePolicy?.defaultFps ?? cfg.targetFps);
+  const bitrateRefW = (!resolutionIsNative && resolvedSize.width)
+    || (src.hasCaptureResolution && options!.captureResolution!.width)
+    || (surfaceSize.width > 0 && Math.min(3840, Math.round(surfaceSize.width * src.dpr)))
+    || resolvedSize.width;
+  const bitrateRefH = (!resolutionIsNative && resolvedSize.height)
+    || (src.hasCaptureResolution && options!.captureResolution!.height)
+    || (surfaceSize.height > 0 && Math.min(2160, Math.round(surfaceSize.height * src.dpr)))
+    || resolvedSize.height;
+  const scaledBitrateBps = computeResolutionScaledBitrateBps(preset, bitrateRefW, bitrateRefH, prelimFps);
+  const gameModeCaps = (gamePolicy && {
+    defaultFps: gamePolicy.defaultFps,
+    maxFpsCap: gamePolicy.maxFpsCap,
+    maxBitrateCapBps: gamePolicy.maxBitrateCapBps,
+    keyframeIntervalSec: gamePolicy.keyframeIntervalSec,
+    maxFrameAgeMs: gamePolicy.maxFrameAgeMs,
+  }) || null;
+  const fin = evalV3ChipCold<Record<string, unknown>, FinalizeVideoProfileResp>('rw_semantics_misc_eval', {
+    op: 'finalize-video-profile',
+    preset,
+    surfaceWidth: surfaceSize.width,
+    surfaceHeight: surfaceSize.height,
+    dpr: src.dpr,
+    captureWidth: options?.captureResolution?.width ?? null,
+    captureHeight: options?.captureResolution?.height ?? null,
+    resolutionIsNative,
+    resolvedWidth: resolvedSize.width,
+    resolvedHeight: resolvedSize.height,
+    requestedFps: options?.maxFrameRateFps ?? null,
+    requestedBitrateBps: options?.maxBitrateBps ?? null,
+    scaledBitrateBps,
+    requestedKeyframeIntervalSec: options?.keyframeIntervalSec ?? null,
+    gameModeCaps,
+    normalMaxFpsCap,
+  });
   return {
-    preference: preset === 'smooth' ? 'smooth' : 'quality',
-    maxBitrateBps,
-    maxFrameRateFps,
-    maxCaptureWidth: width,
-    maxCaptureHeight: height,
-    maxFrameAgeMs: gamePolicy ? gamePolicy.maxFrameAgeMs : 120,
-    interactionActive: true,
-    overviewMaxBitrateBps: Math.min(1_500_000, Math.round(maxBitrateBps * 0.25)),
-    overviewMaxFrameRateFps: Math.min(6, maxFrameRateFps),
-    preferredCodec,
-    keyframeIntervalSec,
-    ...(options?.cursorMode ? { cursorMode: options.cursorMode } : {}),
-    ...(gameMode ? { gameMode: true } : {}),
+    preference: PREF_BY_IS_SMOOTH[String(fin.preferenceIsSmooth) as 'true' | 'false'],
+    maxBitrateBps: fin.maxBitrateBps,
+    maxFrameRateFps: fin.maxFrameRateFps,
+    maxCaptureWidth: fin.maxCaptureWidth,
+    maxCaptureHeight: fin.maxCaptureHeight,
+    maxFrameAgeMs: fin.maxFrameAgeMs,
+    interactionActive: fin.interactionActive,
+    overviewMaxBitrateBps: fin.overviewMaxBitrateBps,
+    overviewMaxFrameRateFps: fin.overviewMaxFrameRateFps,
+    preferredCodec: options?.preferredCodec ?? cfg.preferredCodec,
+    keyframeIntervalSec: fin.keyframeIntervalSec,
+    ...(options?.cursorMode && { cursorMode: options.cursorMode }),
+    ...(fin.gameMode && { gameMode: true }),
   };
 }
 
-function formatBundleIdTail(bundleId: string): string {
-  const parts = bundleId.split('.').filter(Boolean);
-  const tail = parts[parts.length - 1];
-  return tail ? tail.charAt(0).toUpperCase() + tail.slice(1) : bundleId;
-}
-
 export function formatRemoteWindowAppName(target: RemoteWindowStreamTargetManifest): string {
-  const owner = target.videoTarget.ownerName?.trim();
-  const bundleId = target.videoTarget.appBundleId?.trim();
-  const fallback = target.videoTarget.title?.trim() || target.streamTargetId;
-  return isDesktopDisplayTarget(target)
-    ? '全屏桌面'
-    : (owner || (bundleId ? formatBundleIdTail(bundleId) : fallback));
+  return (evalSemanticsMiscChip({
+    op: 'format-app-name',
+    isDesktop: isDesktopDisplayTarget(target),
+    ownerName: target.videoTarget.ownerName ?? null,
+    appBundleId: target.videoTarget.appBundleId ?? null,
+    title: target.videoTarget.title ?? null,
+    streamTargetId: target.streamTargetId,
+  }) as { name: string }).name;
 }

@@ -17,6 +17,8 @@ mod domain_rw_wave4_ops;
 mod domain_terminal_ops;
 mod domain_transport_ops;
 mod domain_update_ops;
+mod domain_wave5_io_ops;
+mod domain_wave5_rw_ops;
 mod domain_workspace_ops;
 
 use std::sync::{Mutex, OnceLock};
@@ -65,6 +67,13 @@ pub use domain_rw_wave4_ops::{
 pub use domain_workspace_ops::{
     COLD_OP_CONNECTIONS_HOME_EVAL, COLD_OP_PREVIEW_RAIL_EVAL, COLD_OP_WORKSPACE_SPLIT_EVAL,
     COLD_OP_WORKSPACE_STREAM_TARGET_EVAL,
+};
+pub use domain_wave5_io_ops::{
+    COLD_OP_DIAGNOSTICS_AND_SESSION_EVAL, COLD_OP_SESSION_STORES_EVAL,
+};
+pub use domain_wave5_rw_ops::{
+    COLD_OP_CONFIG_FORM_EVAL, COLD_OP_SEMANTICS_MISC_EVAL, COLD_OP_SUPERHUB_DROP_EVAL,
+    COLD_OP_TOUCH_GESTURES_EVAL,
 };
 
 pub const WASM_ABI_VERSION: u32 = 1;
@@ -788,5 +797,44 @@ mod tests {
             r#"{"op":"clipboard-idempotent-sync","contentHash":"abc","lastAppliedFromHubHash":"abc"}"#,
         );
         assert_eq!(pr["action"], "ignore-hub-echo");
+    }
+
+    #[test]
+    fn cold_wave_a5_ops_roundtrip() {
+        let diag = call_json(
+            COLD_OP_DIAGNOSTICS_AND_SESSION_EVAL,
+            r#"{"op":"is-ip-literal","host":"100.77.11.8"}"#,
+        );
+        assert_eq!(diag["isIpLiteral"], true);
+
+        let ss = call_json(
+            COLD_OP_SESSION_STORES_EVAL,
+            r#"{"op":"repair-step","status":"pending","repairOp":"record-dispatch"}"#,
+        );
+        assert_eq!(ss["status"], "dispatched");
+
+        let sm = call_json(
+            COLD_OP_SEMANTICS_MISC_EVAL,
+            r#"{"op":"receiver-peer-health","connectionState":"connected","iceConnectionState":"failed"}"#,
+        );
+        assert_eq!(sm["health"], "dead");
+
+        let tg = call_json(
+            COLD_OP_TOUCH_GESTURES_EVAL,
+            r#"{"op":"batch-download-action","hasOriginalUrl":false,"canFetch":true}"#,
+        );
+        assert_eq!(tg["action"], "fetch-original");
+
+        let sh = call_json(
+            COLD_OP_SUPERHUB_DROP_EVAL,
+            r#"{"op":"route","hasActiveRemoteWindow":true,"choice":"direct-remote"}"#,
+        );
+        assert_eq!(sh["outcome"], "dispatch-remote-paste");
+
+        let cf = call_json(
+            COLD_OP_CONFIG_FORM_EVAL,
+            r#"{"op":"clamp-number","rawInput":"  450px","fallback":1000,"min":200,"max":3000}"#,
+        );
+        assert_eq!(cf["value"], 450);
     }
 }

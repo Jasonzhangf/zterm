@@ -472,12 +472,63 @@ describe('v3-chip-wasm zero-import bridge', () => {
     ).toBe('ignore-hub-echo');
   });
 
+  it('evaluates all 6 Wave A5 cold ops (55..=60)', () => {
+    expect(
+      evalV3ChipCold<unknown, { isIpLiteral: boolean }>('diagnostics_session_eval', {
+        op: 'is-ip-literal',
+        host: '100.77.11.8',
+      }).isIpLiteral,
+    ).toBe(true);
+
+    expect(
+      evalV3ChipCold<unknown, { status: string }>('session_stores_eval', {
+        op: 'repair-step',
+        status: 'pending',
+        repairOp: 'record-dispatch',
+      }).status,
+    ).toBe('dispatched');
+
+    expect(
+      evalV3ChipCold<unknown, { health: string }>('rw_semantics_misc_eval', {
+        op: 'receiver-peer-health',
+        connectionState: 'connected',
+        iceConnectionState: 'failed',
+      }).health,
+    ).toBe('dead');
+
+    expect(
+      evalV3ChipCold<unknown, { action: string }>('rw_touch_gestures_eval', {
+        op: 'batch-download-action',
+        hasOriginalUrl: false,
+        canFetch: true,
+      }).action,
+    ).toBe('fetch-original');
+
+    expect(
+      evalV3ChipCold<unknown, { outcome: string }>('superhub_drop_eval', {
+        op: 'route',
+        hasActiveRemoteWindow: true,
+        choice: 'direct-remote',
+      }).outcome,
+    ).toBe('dispatch-remote-paste');
+
+    expect(
+      evalV3ChipCold<unknown, { value: number }>('config_form_eval', {
+        op: 'clamp-number',
+        rawInput: '  450px',
+        fallback: 1000,
+        min: 200,
+        max: 3000,
+      }).value,
+    ).toBe(450);
+  });
+
   it('fails closed on unknown op names and updates diagnostics', () => {
     expect(() => evalV3ChipCold('nonexistent_op' as V3ChipColdOp, {})).toThrow(
       'ZTERM_V3_CHIP_WASM_UNKNOWN_OP:nonexistent_op',
     );
     const diag = getV3ChipWasmDiagnostics();
-    expect(diag.callCount).toBeGreaterThanOrEqual(46);
-    expect(diag.lastOp).toBe('preview_rail_eval');
+    expect(diag.callCount).toBeGreaterThanOrEqual(52);
+    expect(diag.lastOp).toBe('config_form_eval');
   });
 });

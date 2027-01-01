@@ -11,6 +11,7 @@
 //!   isolated from `authToken`.
 //! - ICE ranking obeys `LAN -> UDP direct -> rtc-direct -> Tailscale -> rtc-relay`.
 
+pub mod diagnostics_and_session;
 pub mod flow_retry;
 pub mod foreground_resume;
 pub mod ice_route;
@@ -19,6 +20,20 @@ pub mod mux_routing;
 pub mod tailscale_probe;
 pub mod traversal_helpers;
 
+pub use diagnostics_and_session::{
+    eval_exact_identity_rejection_message, eval_mux_channel_close_disposition,
+    eval_mux_channel_control_status_outcome, eval_reconnect_probe_fallback_action,
+    eval_relay_offline_cleanup_flags, eval_relay_static_update_response_plan,
+    eval_target_mux_channel_failure_plan, eval_target_socket_failure_route,
+    extract_diagnostic_candidate_ip, is_diagnostic_ip_literal, normalize_diagnostic_base_url,
+    parse_diagnostic_hostname, DiagnosticsSessionPolicy, MuxChannelCloseAction,
+    MuxChannelClosePlanOut, MuxChannelControlStatusOutcome, MuxControlStatusPlanOut,
+    ReconnectProbeFallbackAction, RelayOfflineCleanupFlags, RelayStaticUpdatePlanOut,
+    TargetMuxChannelFailurePlan, TargetMuxChannelFailurePlanOut, TargetSocketFailureRoute,
+    DEFAULT_DIAGNOSTICS_SESSION_POLICY, DIAGNOSTICS_AND_SESSION_CHIP_ID,
+    MUX_CHANNEL_CLOSE_RULES, MUX_CHANNEL_CONTROL_STATUS_RULES, RECONNECT_PROBE_FALLBACK_RULES,
+    TARGET_MUX_CHANNEL_FAILURE_RULES, TARGET_SOCKET_FAILURE_RULES,
+};
 pub use flow_retry::{
     eval_control_frame_dedupe_retry, eval_transport_send_flow, reconcile_control_ack_ranges,
     ControlRetryIn, ControlRetryOut, FlowAction, TransportSendFlowOut,

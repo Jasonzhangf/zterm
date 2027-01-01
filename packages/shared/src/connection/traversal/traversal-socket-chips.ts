@@ -35,12 +35,21 @@ export interface TraversalCandidateBatchPlanOutput {
   readonly action: TraversalCandidateBatchPlanAction;
   readonly batch: TraversalPlanCandidate[];
 }
+function toBatchCandidateSummary(candidate: TraversalPlanCandidate) {
+  return {
+    id: candidate.id,
+    path: candidate.path,
+    endpoint: candidate.endpoint,
+  };
+}
+
 export const TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS: WasmChip<
   typeof TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE,
   TraversalCandidateBatchPlanInput,
   TraversalCandidateBatchPlanOutput
 > = {
   run(table, input): TraversalCandidateBatchPlanOutput {
+    const selectedSummary = (input.selected !== null && toBatchCandidateSummary(input.selected)) || null;
     const outcome = evalNetworkWasm<{
       table: typeof TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE;
       input: {
@@ -55,23 +64,20 @@ export const TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS: WasmChip<
       {
         table,
         input: {
-          selected: input.selected === null
-            ? null
-            : { id: input.selected.id, path: input.selected.path, endpoint: input.selected.endpoint },
+          selected: selectedSummary,
           diagnostics: input.diagnostics,
-          remainingCandidates: input.remainingCandidates.map((candidate) => ({
-            id: candidate.id,
-            path: candidate.path,
-            endpoint: candidate.endpoint,
-          })),
+          remainingCandidates: Array.from(input.remainingCandidates, toBatchCandidateSummary),
           hasStandbyHostId: input.hasStandbyHostId,
           boundInitial: input.boundInitial,
         },
       },
     );
+    function pickRemaining(index: number): TraversalPlanCandidate {
+      return input.remainingCandidates[index]!;
+    }
     return {
       action: outcome.action,
-      batch: outcome.batchIndices.map((index) => input.remainingCandidates[index]!),
+      batch: Array.from(outcome.batchIndices, pickRemaining),
     };
   },
 };

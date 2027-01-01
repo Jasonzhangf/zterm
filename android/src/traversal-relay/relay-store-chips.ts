@@ -1,6 +1,66 @@
 import { RELAY_CHALLENGE_VERIFICATION_TABLE, RELAY_OFFLINE_DEVICE_CLEANUP_TABLE, RELAY_MACHINE_ENROLL_TABLE, RELAY_MACHINE_ACCESS_GATE_TABLE, RELAY_STORE_WAVE3_OBJECTS, RELAY_STORE_WAVE3_RELATIONS, RELAY_ACCOUNT_AUTH_TABLE, RELAY_TOKEN_LIFECYCLE_TABLE, RELAY_TOKEN_RETENTION_TABLE, RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE } from './relay-store-chips.tables.generated';
 // @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
+import { makeV3Chip } from '@zterm/shared/chips/v3-chip-wasm';
+
+const evalDiagSession = makeV3Chip<Record<string, unknown>, Record<string, unknown>>(
+  'diagnostics_session_eval',
+);
+
+function scanOwnedRows(
+  rows: RelayOfflineDeviceCleanupInput['ownedRows'],
+  deviceId: string,
+  isPhysicallyConnected: { (deviceId: string, daemonHostId: string): boolean },
+): { hasStored: boolean; allHaveDaemon: boolean; anyPhysical: boolean } {
+  function step(
+    index: number,
+    hasStored: boolean,
+    allHaveDaemon: boolean,
+  ): { hasStored: boolean; allHaveDaemon: boolean } {
+    const doneTable: Record<'true' | 'false', { (): { hasStored: boolean; allHaveDaemon: boolean } }> = {
+      true: function done() { return { hasStored, allHaveDaemon }; },
+      false: function next() {
+        const device = rows[index]!;
+        return step(
+          index + 1,
+          hasStored || device.clientConnected || device.daemonConnected,
+          allHaveDaemon && Boolean(device.daemonHostId),
+        );
+      },
+    };
+    return doneTable[String(index >= rows.length) as 'true' | 'false']();
+  }
+  const summary = step(0, false, true);
+  const flags = evalDiagSession({
+    op: 'relay-offline-cleanup-flags',
+    ownedRowCount: rows.length,
+    hasStoredConnectionFlag: summary.hasStored,
+    allRowsHaveDaemonHostId: summary.allHaveDaemon,
+  }) as { shouldCheckPhysicalSocket: boolean };
+  function findPhysical(index: number): boolean {
+    const doneTable: Record<'true' | 'false', { (): boolean }> = {
+      true: function miss() { return false; },
+      false: function check() {
+        const device = rows[index]!;
+        const hitTable: Record<'true' | 'false', { (): boolean }> = {
+          true: function hit() { return true; },
+          false: function cont() { return findPhysical(index + 1); },
+        };
+        return hitTable[String(isPhysicallyConnected(deviceId, device.daemonHostId)) as 'true' | 'false']();
+      },
+    };
+    return doneTable[String(index >= rows.length) as 'true' | 'false']();
+  }
+  const checkTable: Record<'true' | 'false', { (): boolean }> = {
+    true: function runScan() { return findPhysical(0); },
+    false: function skipScan() { return false; },
+  };
+  return {
+    hasStored: summary.hasStored,
+    allHaveDaemon: summary.allHaveDaemon,
+    anyPhysical: checkTable[String(flags.shouldCheckPhysicalSocket) as 'true' | 'false'](),
+  };
+}
 
 interface WasmRelayChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -87,7 +147,7 @@ export interface RelayOfflineDeviceCleanupInput {
     readonly daemonHostId: string;
   }>;
   readonly ownedByForeignAccount: boolean;
-  readonly isPhysicallyConnected: (deviceId: string, daemonHostId: string) => boolean;
+  readonly isPhysicallyConnected: { (deviceId: string, daemonHostId: string): boolean };
 }
 
 export interface RelayOfflineDeviceCleanupOutput {
@@ -97,18 +157,7 @@ export interface RelayOfflineDeviceCleanupOutput {
 
 export const RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS: WasmRelayChip<typeof RELAY_OFFLINE_DEVICE_CLEANUP_TABLE, RelayOfflineDeviceCleanupInput, RelayOfflineDeviceCleanupOutput> = {
   run(table, input) {
-    const hasOwnedRows = input.ownedRows.length > 0;
-    const hasStoredConnectionFlag = input.ownedRows.some(
-      (device) => device.clientConnected || device.daemonConnected,
-    );
-    const allRowsHaveDaemonHostId = input.ownedRows.every((device) => Boolean(device.daemonHostId));
-    const hasPhysicalSocketConnection =
-      hasOwnedRows
-      && !hasStoredConnectionFlag
-      && allRowsHaveDaemonHostId
-      && input.ownedRows.some((device) =>
-        input.isPhysicallyConnected(input.deviceId, device.daemonHostId),
-      );
+    const scan = scanOwnedRows(input.ownedRows, input.deviceId, input.isPhysicallyConnected);
     return evalNetworkWasm<
       {
         table: typeof RELAY_OFFLINE_DEVICE_CLEANUP_TABLE;
@@ -123,7 +172,7 @@ export const RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS: WasmRelayChip<typeof RELAY_OFFL
         deviceId: input.deviceId,
         ownedRows: input.ownedRows,
         ownedByForeignAccount: input.ownedByForeignAccount,
-        hasPhysicalSocketConnection,
+        hasPhysicalSocketConnection: scan.anyPhysical,
       },
     });
   },

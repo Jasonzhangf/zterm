@@ -38,11 +38,42 @@ interface WasmRouteSelection {
   diagnostics: WasmRouteDiagnostic[];
 }
 
+function serializeHealthRecord(record: TraversalRouteHealthRecord | null) {
+  return (record && {
+    status: record.status,
+    rttMs: record.rttMs ?? null,
+    error: record.error ?? null,
+  }) || null;
+}
+
+function serializeMeasuredRoute(measured: Omit<MeasuredRouteCandidateInput, 'id' | 'pathKind'> | undefined) {
+  return (measured && {
+    measuredGoodputKbps: measured.measuredGoodputKbps,
+    lossPct: measured.lossPct,
+    rttMs: measured.rttMs,
+    probeAgeMs: measured.probeAgeMs,
+    reachable: measured.reachable,
+  }) || null;
+}
+
 export function selectBestTraversalRoute(options: SelectTraversalRouteOptions): TraversalRouteSelection {
   const scope = options.scope || {};
-  const healthRecords: Array<TraversalRouteHealthRecord | null> = options.candidates.map(
-    (candidate) => options.healthCache?.get(scope, candidate) ?? null,
-  );
+  function readHealth(candidate: TraversalPlanCandidate): TraversalRouteHealthRecord | null {
+    return options.healthCache?.get(scope, candidate) ?? null;
+  }
+  const healthRecords: Array<TraversalRouteHealthRecord | null> = Array.from(options.candidates, readHealth);
+  function toWasmCandidate(candidate: TraversalPlanCandidate, index: number) {
+    const record = healthRecords[index] ?? null;
+    const measuredKey = candidate.id ?? candidate.endpoint;
+    const measured = (options.measuredRoutes && (options.measuredRoutes[measuredKey] ?? options.measuredRoutes[candidate.path])) || undefined;
+    return {
+      id: candidate.id ?? null,
+      path: candidate.path,
+      endpoint: candidate.endpoint,
+      health: serializeHealthRecord(record),
+      measured: serializeMeasuredRoute(measured),
+    };
+  }
   const outcome = evalNetworkWasm<
     {
       candidates: Array<{
@@ -63,46 +94,18 @@ export function selectBestTraversalRoute(options: SelectTraversalRouteOptions): 
     },
     WasmRouteSelection
   >('route_selector_select_route', {
-    candidates: options.candidates.map((candidate, index) => {
-      const record = healthRecords[index];
-      const measuredKey = candidate.id ?? candidate.endpoint;
-      const measured = options.measuredRoutes
-        ? (options.measuredRoutes[measuredKey] ?? options.measuredRoutes[candidate.path])
-        : undefined;
-      return {
-        id: candidate.id ?? null,
-        path: candidate.path,
-        endpoint: candidate.endpoint,
-        health: record
-          ? {
-            status: record.status,
-            rttMs: record.rttMs ?? null,
-            error: record.error ?? null,
-          }
-          : null,
-        measured: measured
-          ? {
-            measuredGoodputKbps: measured.measuredGoodputKbps,
-            lossPct: measured.lossPct,
-            rttMs: measured.rttMs,
-            probeAgeMs: measured.probeAgeMs,
-            reachable: measured.reachable,
-          }
-          : null,
-      };
-    }),
+    candidates: Array.from(options.candidates, toWasmCandidate),
     pathPriority: options.traversalPathPriority ?? null,
     networkKind: options.networkKind ?? null,
   });
-  const diagnostics: TraversalRouteSelectionDiagnostic[] = outcome.diagnostics.map((item, index) => {
+  function attachHealth(item: WasmRouteDiagnostic, index: number): TraversalRouteSelectionDiagnostic {
     const record = healthRecords[index];
     return {
       ...item,
-      ...(record ? { health: record } : {}),
+      ...(record && { health: record }),
     };
-  });
-  const selected = outcome.selectedIndex === null
-    ? null
-    : options.candidates[outcome.selectedIndex] ?? null;
+  }
+  const diagnostics: TraversalRouteSelectionDiagnostic[] = Array.from(outcome.diagnostics, attachHealth);
+  const selected = (outcome.selectedIndex !== null && options.candidates[outcome.selectedIndex]) || null;
   return { selected, diagnostics };
 }
