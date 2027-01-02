@@ -138,10 +138,25 @@ function formatSelectedIcePair(raw: unknown): string | undefined {
   if (typeof raw === 'string') return raw.trim() || undefined;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
-  const localType = typeof obj.localType === 'string' ? obj.localType : '';
-  const remoteType = typeof obj.remoteType === 'string' ? obj.remoteType : '';
+  const local = obj.local && typeof obj.local === 'object' ? obj.local as Record<string, unknown> : null;
+  const remote = obj.remote && typeof obj.remote === 'object' ? obj.remote as Record<string, unknown> : null;
+  const localType = typeof local?.candidateType === 'string'
+    ? local.candidateType
+    : typeof obj.localType === 'string'
+      ? obj.localType
+      : '';
+  const remoteType = typeof remote?.candidateType === 'string'
+    ? remote.candidateType
+    : typeof obj.remoteType === 'string'
+      ? obj.remoteType
+      : '';
   if (localType || remoteType) {
-    return `${localType || 'unknown'}->${remoteType || 'unknown'}`;
+    const localProto = typeof local?.protocol === 'string' ? `(${local.protocol})` : '';
+    const remoteProto = typeof remote?.protocol === 'string' ? `(${remote.protocol})` : '';
+    const rttSuffix = typeof obj.roundTripTimeMs === 'number' && Number.isFinite(obj.roundTripTimeMs)
+      ? ` ${Math.round(obj.roundTripTimeMs)}ms`
+      : '';
+    return `${localType || 'unknown'}${localProto}->${remoteType || 'unknown'}${remoteProto}${rttSuffix}`;
   }
   try {
     return JSON.stringify(obj).slice(0, 128);

@@ -136,6 +136,7 @@ describe('buildTraversalPlan candidate scope', () => {
       path: 'rtc-direct',
       endpoint: '203.0.113.20:4444',
       iceTransportPolicy: 'all',
+      signalUrl: expect.stringContaining('lane=rtc-direct'),
     }));
     expect(plan.candidates).toContainEqual(expect.objectContaining({
       id: 'relay-rtc-daemon-a',
@@ -143,6 +144,7 @@ describe('buildTraversalPlan candidate scope', () => {
       path: 'rtc-relay',
       endpoint: 'relay:daemon-a',
       iceTransportPolicy: 'relay',
+      signalUrl: expect.stringContaining('lane=rtc-relay'),
     }));
   });
 

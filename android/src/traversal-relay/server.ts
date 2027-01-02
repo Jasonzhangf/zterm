@@ -50,10 +50,11 @@ import { RelayQuickPhrasesStore } from './quick-phrases-store';
 import { RelayRemoteWindowShortcutsStore } from './remote-window-shortcuts-store';
 import {
   asString,
-  clientPeerLeaseKey,
+  clientPeerLaneLeaseKey,
   deviceKey,
   extractAccessToken,
   hostKey,
+  normalizeClientPeerLane,
   readJsonBody,
   sendDeviceEnvelope,
   sendHostEnvelope,
@@ -190,6 +191,7 @@ interface RelayClientConnection {
   username: string;
   hostId: string;
   deviceId: string;
+  lane?: string;
   peerId: string;
   idleTimer: ReturnType<typeof setTimeout> | null;
   idleSince: number | null;
@@ -1817,7 +1819,7 @@ return undefined;
 }
 
 function markClientPeerIdle(client: RelayClientConnection, reason: string) {
-const leaseKey = clientPeerLeaseKey(client.userId, client.hostId, client.deviceId);
+const leaseKey = clientPeerLaneLeaseKey(client.userId, client.hostId, client.deviceId, client.lane);
 if ((!leaseKey)) {
 closeClientPeer(client.peerId, reason, { notifyHost: true });
 return;
@@ -1837,9 +1839,10 @@ function resumeIdleClientPeer(options: {
   username: string;
   hostId: string;
   deviceId: string;
+  lane?: string;
   socket: WebSocket;
 }) {
-const leaseKey = clientPeerLeaseKey(options.userId, options.hostId, options.deviceId);
+const leaseKey = clientPeerLaneLeaseKey(options.userId, options.hostId, options.deviceId, options.lane);
 if ((!leaseKey)) return null;
 const existing = idleClients.get(leaseKey) || null;
 if ((!existing)) return null;
@@ -1847,6 +1850,7 @@ idleClients.delete(leaseKey);
 if ((existing.idleTimer)) clearTimeout(existing.idleTimer);
 existing.socket = options.socket;
 existing.username = options.username;
+existing.lane = options.lane;
 existing.idleTimer = null;
 existing.idleSince = null;
 existing.lastIdleReason = null;
@@ -1856,7 +1860,7 @@ return existing;
 
 function findActiveClientPeerByLeaseKey(leaseKey: string | null) {
 if ((!leaseKey)) return null;
-for (const client of clients.values()) if ((clientPeerLeaseKey(client.userId, client.hostId, client.deviceId) === leaseKey)) return client;
+for (const client of clients.values()) if ((clientPeerLaneLeaseKey(client.userId, client.hostId, client.deviceId, client.lane) === leaseKey)) return client;
 return null;
 }
 
@@ -2197,10 +2201,11 @@ return undefined;
 function registerClient(ws: WebSocket, _request: IncomingMessage, url: URL, user: RelayRequestUser | null) {
 const hostId = asString(url.searchParams.get('hostId'));
 const rawDeviceId = asString(url.searchParams.get('deviceId'));
+const lane = normalizeClientPeerLane(asString(url.searchParams.get('lane')));
 const deviceId = user && rawDeviceId ? dataOps.resolveDeviceId(user.id, rawDeviceId) : rawDeviceId;
 const missingIdentity = !user || !hostId || !deviceId;
 const host = !missingIdentity ? hosts.get(hostKey(user.id, hostId)) : undefined;
-const leaseKey = !missingIdentity ? clientPeerLeaseKey(user.id, hostId, deviceId) : null;
+const leaseKey = !missingIdentity ? clientPeerLaneLeaseKey(user.id, hostId, deviceId, lane) : null;
 const activeClient = findActiveClientPeerByLeaseKey(leaseKey);
 const hasResumableIdlePeer = Boolean(!activeClient && leaseKey && idleClients.has(leaseKey));
 const admit = RELAY_CLIENT_PEER_ADMIT_CHIPS.run(RELAY_CLIENT_PEER_ADMIT_TABLE, {
@@ -2228,6 +2233,7 @@ const newClientPeer = (): RelayClientConnection => ({
     username: user.username,
     hostId,
     deviceId,
+    lane,
     peerId: randomUUID(),
     idleTimer: null,
     idleSince: null,
@@ -2242,6 +2248,7 @@ const client: RelayClientConnection =
             username: user.username,
             hostId,
             deviceId,
+            lane,
             socket: ws,
           }) ?? newClientPeer())
         : newClientPeer();

@@ -636,4 +636,83 @@ describe('traversal relay server directory contract', () => {
       await stopRelayServer(relay.child, relay.tempRoot);
     }
   }, 20_000);
+
+  it('isolates concurrent rtc-direct and rtc-relay client signaling sockets while replacing duplicates in the same lane', async () => {
+    const relay = await startRelayServer();
+    try {
+      const registerResp = await fetch(`${relay.baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'lane-user', password: 'lane-password-123' }),
+      });
+      expect(registerResp.status).toBe(201);
+      const loginResp = await fetch(`${relay.baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'lane-user', password: 'lane-password-123' }),
+      });
+      expect(loginResp.status).toBe(200);
+      const auth = (await loginResp.json()) as { accessToken: string };
+
+      const hostSignals: Array<{ type: string; peerId?: string; message?: { type?: string; payload?: { marker?: string } } }> = [];
+      const hostWs = await new Promise<WebSocket>((resolve, reject) => {
+        const ws = new WebSocket(`${relay.wsBaseUrl}/ws/host?token=${encodeURIComponent(auth.accessToken)}&hostId=host-lane&deviceId=host-lane`);
+        ws.on('message', (raw) => {
+          const msg = JSON.parse(String(raw));
+          if (msg.type === 'relay-signal') hostSignals.push(msg);
+          if (msg.type === 'relay-ready') resolve(ws);
+        });
+        ws.once('error', reject);
+      });
+
+      const openClient = (lane: string) => new Promise<{ ws: WebSocket; closed: { code?: number; reason?: string } }>((resolve, reject) => {
+        const closed: { code?: number; reason?: string } = {};
+        const ws = new WebSocket(`${relay.wsBaseUrl}/ws/client?token=${encodeURIComponent(auth.accessToken)}&hostId=host-lane&deviceId=phone-lane&lane=${lane}`);
+        ws.on('close', (code, reason) => {
+          closed.code = code;
+          closed.reason = String(reason);
+        });
+        ws.once('open', () => resolve({ ws, closed }));
+        ws.once('error', reject);
+      });
+
+      const direct = await openClient('rtc-direct');
+      const relayLane = await openClient('rtc-relay');
+      try {
+        direct.ws.send(JSON.stringify({ type: 'rtc-init', payload: { marker: 'direct-1' } }));
+        relayLane.ws.send(JSON.stringify({ type: 'rtc-init', payload: { marker: 'relay-1' } }));
+        await new Promise((resolve) => setTimeout(resolve, 150));
+
+        expect(direct.ws.readyState).toBe(WebSocket.OPEN);
+        expect(relayLane.ws.readyState).toBe(WebSocket.OPEN);
+        expect(direct.closed.reason).toBeUndefined();
+        expect(relayLane.closed.reason).toBeUndefined();
+
+        const directSignal1 = hostSignals.find((s) => s.message?.payload?.marker === 'direct-1');
+        const relaySignal1 = hostSignals.find((s) => s.message?.payload?.marker === 'relay-1');
+        expect(directSignal1?.peerId).toBeTruthy();
+        expect(relaySignal1?.peerId).toBeTruthy();
+        expect(directSignal1!.peerId).not.toBe(relaySignal1!.peerId);
+
+        // A second rtc-relay socket replaces ONLY the previous rtc-relay socket and reuses its peerId.
+        const relayLane2 = await openClient('rtc-relay');
+        try {
+          relayLane2.ws.send(JSON.stringify({ type: 'rtc-init', payload: { marker: 'relay-2' } }));
+          await new Promise((resolve) => setTimeout(resolve, 150));
+          expect(direct.ws.readyState).toBe(WebSocket.OPEN);
+          expect(relayLane.closed.reason).toBe('relay client socket replaced');
+          const relaySignal2 = hostSignals.find((s) => s.message?.payload?.marker === 'relay-2');
+          expect(relaySignal2?.peerId).toBe(relaySignal1!.peerId);
+        } finally {
+          relayLane2.ws.close();
+        }
+      } finally {
+        direct.ws.close();
+        relayLane.ws.close();
+        hostWs.close();
+      }
+    } finally {
+      await stopRelayServer(relay.child, relay.tempRoot);
+    }
+  }, 20_000);
 });
