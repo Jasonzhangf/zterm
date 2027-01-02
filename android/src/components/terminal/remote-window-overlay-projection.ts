@@ -16,6 +16,7 @@ import type {
   RemoteWindowStreamTargetManifest,
 } from '../../lib/types';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
+import { decideRemoteWindowLivenessVerdict } from './remote-window-recovery-state';
 import {
   resolveDecoupledDisplayLayerStyles,
   type RemoteWindowOrientationPolicy,
@@ -319,12 +320,12 @@ export {
 export async function probeRemoteWindowStatsSampleWithTimeout<T>(
   collectStats: () => Promise<T>,
   isAlive: (sample: T) => boolean,
-  timeoutMs = 2500,
+  timeoutMs = 1200,
 ): Promise<boolean> {
   let timerId: ReturnType<typeof setTimeout> | null = null;
   try {
     const result = await Promise.race<boolean>([
-      collectStats().then((sample) => isAlive(sample), () => true),
+      collectStats().then((sample) => isAlive(sample), () => false),
       new Promise<boolean>((resolve) => {
         timerId = setTimeout(() => resolve(false), timeoutMs);
       }),
@@ -824,14 +825,16 @@ export function isRemoteWindowVideoStatsSampleAlive(
     iceConnectionState?: string | null;
   } | null | undefined,
 ): boolean {
-if ((!sample)) return true;
-const dead = (s?: string | null) => s === 'disconnected' || s === 'failed' || s === 'closed';
-if ((dead(sample.peerConnectionState) || dead(sample.iceConnectionState))) return false;
-const bps = typeof sample.receivedBitrateBps === 'number' && Number.isFinite(sample.receivedBitrateBps)
+  const dead = (s?: string | null) => s === 'disconnected' || s === 'failed' || s === 'closed';
+  const bps = sample && typeof sample.receivedBitrateBps === 'number' && Number.isFinite(sample.receivedBitrateBps)
     ? sample.receivedBitrateBps
     : null;
-const fps = typeof sample.framesPerSecond === 'number' && Number.isFinite(sample.framesPerSecond)
+  const fps = sample && typeof sample.framesPerSecond === 'number' && Number.isFinite(sample.framesPerSecond)
     ? sample.framesPerSecond
     : null;
-return !(bps !== null && bps <= 0 && (fps === null || fps <= 0));
+  return decideRemoteWindowLivenessVerdict({
+    hasSample: Boolean(sample),
+    peerDead: sample ? (dead(sample.peerConnectionState) || dead(sample.iceConnectionState)) : null,
+    zeroBitrateAndNoFps: sample ? (bps !== null && bps <= 0 && (fps === null || fps <= 0)) : null,
+  });
 }

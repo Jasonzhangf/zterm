@@ -1,4 +1,11 @@
-import { REMOTE_WINDOW_RECONNECT_COPY_TABLE, REMOTE_WINDOW_RECONNECT_USER_COPY_TABLE, REMOTE_WINDOW_LIVENESS_PROBE_DELAY_TABLE } from './remote-window-recovery-state.tables.generated';
+import {
+  REMOTE_WINDOW_RECONNECT_COPY_TABLE,
+  REMOTE_WINDOW_RECONNECT_USER_COPY_TABLE,
+  REMOTE_WINDOW_LIVENESS_PROBE_DELAY_TABLE,
+  REMOTE_WINDOW_LIVENESS_VERDICT_TABLE,
+  REMOTE_WINDOW_NON_RETRYABLE_ERROR_TABLE,
+  REMOTE_WINDOW_ESCALATION_ATTEMPT_TABLE,
+} from './remote-window-recovery-state.tables.generated';
 // @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
@@ -108,6 +115,52 @@ export interface RemoteWindowLivenessProbeDelayRule {
   readonly delayMs: number;
 }
 
+
+export interface RemoteWindowLivenessVerdictFacts {
+  readonly hasSample: boolean;
+  readonly peerDead: boolean | null;
+  readonly zeroBitrateAndNoFps: boolean | null;
+}
+
+export interface RemoteWindowLivenessVerdictRow extends RemoteWindowLivenessVerdictFacts {
+  readonly alive: boolean;
+}
+
+export interface RemoteWindowNonRetryableErrorRow {
+  readonly marker: string;
+  readonly suppress: boolean;
+}
+
+export interface RemoteWindowEscalationAttemptRow {
+  readonly attempt: number;
+  readonly escalate: boolean;
+}
+
+export function decideRemoteWindowLivenessVerdict(
+  facts: RemoteWindowLivenessVerdictFacts,
+  table: readonly RemoteWindowLivenessVerdictRow[] = REMOTE_WINDOW_LIVENESS_VERDICT_TABLE,
+): boolean {
+  return decideWorkspaceExact(table, {
+    hasSample: Boolean(facts.hasSample),
+    peerDead: facts.peerDead,
+    zeroBitrateAndNoFps: facts.zeroBitrateAndNoFps,
+  }).alive;
+}
+
+export function isRemoteWindowNonRetryableError(
+  message: string | null | undefined,
+  table: readonly RemoteWindowNonRetryableErrorRow[] = REMOTE_WINDOW_NON_RETRYABLE_ERROR_TABLE,
+): boolean {
+  return Boolean(message && table.some((row) => row.suppress && message.includes(row.marker)));
+}
+
+export function shouldEscalateRemoteWindowRecovery(
+  attempt: number,
+  table: readonly RemoteWindowEscalationAttemptRow[] = REMOTE_WINDOW_ESCALATION_ATTEMPT_TABLE,
+): boolean {
+  const clamped = Math.max(0, Math.min(REMOTE_WINDOW_RECOVERY_MAX_ERROR_ATTEMPTS - 1, Math.trunc(attempt)));
+  return decideWorkspaceExact(table, { attempt: clamped }).escalate;
+}
 
 export function resolveRemoteWindowLivenessProbeDelayMs(
   trigger: RemoteWindowLivenessProbeTrigger,
@@ -237,4 +290,11 @@ export function reduceRemoteWindowRecoveryDecision(
   });
 }
 
-export { REMOTE_WINDOW_RECONNECT_COPY_TABLE, REMOTE_WINDOW_RECONNECT_USER_COPY_TABLE, REMOTE_WINDOW_LIVENESS_PROBE_DELAY_TABLE };
+export {
+  REMOTE_WINDOW_RECONNECT_COPY_TABLE,
+  REMOTE_WINDOW_RECONNECT_USER_COPY_TABLE,
+  REMOTE_WINDOW_LIVENESS_PROBE_DELAY_TABLE,
+  REMOTE_WINDOW_LIVENESS_VERDICT_TABLE,
+  REMOTE_WINDOW_NON_RETRYABLE_ERROR_TABLE,
+  REMOTE_WINDOW_ESCALATION_ATTEMPT_TABLE,
+};

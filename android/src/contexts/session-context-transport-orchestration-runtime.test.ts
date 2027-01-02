@@ -1648,3 +1648,37 @@ it('uses unavailable for query rejection but propagates executor errors once', a
   })).rejects.toBe(failure);
   expect(scheduleReconnect).toHaveBeenCalledTimes(2);
 });
+
+it('retires a zombie CONNECTING socket after 1200ms on first foreground resume via watchdog', () => {
+  vi.useFakeTimers();
+  try {
+    const socket = makeFailedSocket(WebSocket.CONNECTING);
+    const submitTargetSocketFailure = vi.fn();
+    const probeRuntime = createSessionTargetNetworkProbeRuntime({ probeTimeoutMs: 600, now: Date.now });
+
+    notifyTargetNetworkSignalRuntime({
+      signal: { source: 'foreground-resume', fingerprintChanged: false, networkGeneration: 1 },
+      targetRuntimes: [{ key: 'target-zombie', sessionIds: ['s-1'], terminalTransport: socket }],
+      targetNetworkProbeRuntime: probeRuntime,
+      sendTargetProbe: vi.fn(),
+      submitTargetSocketFailure,
+      submitTargetNetworkProbeError: vi.fn(),
+      runtimeDebug: vi.fn(),
+    });
+
+    expect(submitTargetSocketFailure).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_199);
+    expect(submitTargetSocketFailure).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(submitTargetSocketFailure).toHaveBeenCalledWith(
+      'target-zombie',
+      socket,
+      'stale connecting transport on foreground resume',
+      true,
+      { immediate: true, resetAttempt: true },
+    );
+    probeRuntime.dispose();
+  } finally {
+    vi.useRealTimers();
+  }
+});

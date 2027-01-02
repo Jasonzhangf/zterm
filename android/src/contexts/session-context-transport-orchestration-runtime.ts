@@ -167,8 +167,17 @@ function projectTargetNetworkProbeFailureMessage(failure: SessionTargetNetworkPr
   return projector(failure);
 }
 
-const STALE_FOREGROUND_CONNECTING_MS = 2_500;
+const STALE_FOREGROUND_CONNECTING_MS = 1_200;
 const connectingSinceBySocket = new WeakMap<BridgeTransportSocket, number>();
+const connectingWatchdogBySocket = new WeakMap<BridgeTransportSocket, ReturnType<typeof setTimeout>>();
+
+function clearConnectingWatchdog(socket: BridgeTransportSocket) {
+  const existing = connectingWatchdogBySocket.get(socket);
+  if (existing !== undefined) {
+    clearTimeout(existing);
+    connectingWatchdogBySocket.delete(socket);
+  }
+}
 
 export function notifyTargetNetworkSignalRuntime(options: {
   signal: SessionTargetNetworkSignal;
@@ -226,10 +235,43 @@ __policyT2: for (const targetRuntime of options.targetRuntimes) {
         if ((socket && socket.readyState === WebSocket.CONNECTING)) {
       const nowMs = Date.now();
       const firstSeen = connectingSinceBySocket.get(socket);
-            if ((firstSeen === undefined)) connectingSinceBySocket.set(socket, nowMs);
-      else if ((nowMs - firstSeen >= STALE_FOREGROUND_CONNECTING_MS)) isStaleConnecting = true;
+            if ((firstSeen === undefined)) {
+              connectingSinceBySocket.set(socket, nowMs);
+              if (foreground) {
+                const liveSocket = socket;
+                clearConnectingWatchdog(liveSocket);
+                const watchdog = setTimeout(() => {
+                  connectingWatchdogBySocket.delete(liveSocket);
+                  if (liveSocket.readyState !== WebSocket.CONNECTING) {
+                    connectingSinceBySocket.delete(liveSocket);
+                    return;
+                  }
+                  markForegroundResumeWsSettled({ ok: false, wsReadyState: liveSocket.readyState, reason: 'stale-connecting-watchdog' });
+                  options.submitTargetSocketFailure(
+                    targetRuntime.key,
+                    liveSocket,
+                    'stale connecting transport on foreground resume',
+                    true,
+                    { immediate: true, resetAttempt: true },
+                  );
+                  options.runtimeDebug('session.mux.target-stale-connecting-retired', {
+                    targetKey: targetRuntime.key,
+                    source: options.signal.source,
+                    viaWatchdog: true,
+                  });
+                }, STALE_FOREGROUND_CONNECTING_MS);
+                connectingWatchdogBySocket.set(liveSocket, watchdog);
+              }
+            }
+      else if ((nowMs - firstSeen >= STALE_FOREGROUND_CONNECTING_MS)) {
+        clearConnectingWatchdog(socket);
+        isStaleConnecting = true;
+      }
     }
-    else if ((socket)) connectingSinceBySocket.delete(socket);
+    else if ((socket)) {
+      clearConnectingWatchdog(socket);
+      connectingSinceBySocket.delete(socket);
+    }
     const admission = TARGET_NETWORK_PROBE_ADMISSION_CHIPS.run(TARGET_NETWORK_PROBE_ADMISSION_TABLE, {
       hasSocket: Boolean(socket),
       isServiceOwned: socket?.transportOwnership === 'service',
@@ -247,6 +289,7 @@ __policyT2: for (const targetRuntime of options.targetRuntimes) {
     }
     if ((admission === 'retire-stale-foreground-connecting')) {
       const liveSocket = socket!;
+      clearConnectingWatchdog(liveSocket);
       connectingSinceBySocket.delete(liveSocket);
       markForegroundResumeWsSettled({ ok: false, wsReadyState: liveSocket.readyState, reason: 'stale-connecting' });
       options.submitTargetSocketFailure(

@@ -855,7 +855,8 @@ if ((!waitingOrStreaming || !receiverMediaStream)) return undefined;
                         : currentSample && track?.muted && health.resumed && sameIdentity && unchanged && sample.bytesReceived !== null
                           ? 'resumed-muted-without-progress'
                         : currentSample && track?.muted && (!sameIdentity || unchanged || sample.bytesReceived === null)
-                          ? 'muted-without-progress' : 'unknown-or-quiet';
+                          ? 'muted-without-progress'
+                          : 'unknown-or-quiet';
           const plan = decideWorkspaceExact(FOREGROUND_MEDIA_HEALTH_ROWS, { fact: input });
           const action = plan.op;
           health.previousActivity = sample;
@@ -889,6 +890,12 @@ if ((!waitingOrStreaming || !receiverMediaStream)) return undefined;
                     ? 'remote window video receive stopped after foreground resume'
                     : 'remote window video receive stalled while sender advanced',
           );
+          } else if (health.resumed && resumeHealth.current === health) {
+            if (immediateHealthTimerRef.current !== null) window.clearTimeout(immediateHealthTimerRef.current);
+            immediateHealthTimerRef.current = window.setTimeout(() => {
+              immediateHealthTimerRef.current = null;
+              sampleMediaHealthRef.current?.();
+            }, 400);
           }
           })()).catch((error) => {
                                             if ((resumeHealth.current === health)) {
@@ -909,6 +916,10 @@ if ((!waitingOrStreaming || !receiverMediaStream)) return undefined;
   const timer = window.setInterval(runHealthSample, 1000);
   return () => {
                 if ((sampleMediaHealthRef.current === runHealthSample)) sampleMediaHealthRef.current = null;
+        if (immediateHealthTimerRef.current !== null) {
+          window.clearTimeout(immediateHealthTimerRef.current);
+          immediateHealthTimerRef.current = null;
+        }
         track?.removeEventListener?.('ended', onEnded);
         window.clearInterval(timer);
       };
