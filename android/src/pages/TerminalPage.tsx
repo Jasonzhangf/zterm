@@ -4,6 +4,8 @@ import {
   FILE_HUB_SHARE_DIR_NAME,
   FILE_HUB_T2S_PHYSICAL_ROOT,
   resolveFileHubShareDir,
+  resolvePanelActiveTab,
+  resolvePanelSessionId,
   sessionSemanticOwnersMatch,
 } from '@zterm/shared';
 import { readLocalFileHubConfig } from '../lib/file-hub-config-client';
@@ -377,12 +379,12 @@ function TerminalPageComponent({
       .map((tab) => sessions.find((session) => session.id === tab.sessionId) || null)
       .filter((session): session is Session => Boolean(session))
       .map(toTerminalTabChromeItem),
-    activeSessionId: pane.tabs.find((tab) => tab.id === pane.activeTabId)?.sessionId || null,
+    activeSessionId: resolvePanelSessionId(pane, { fallbackToFirst: false }),
     isActivePane: pane.id === workspace.activePaneId,
   }));
   const visiblePaneEntries = splitVisible || workspaceLayout
     ? workspacePanes.map((pane, paneIndex) => {
-          const sessionId = pane.tabs.find((tab) => tab.id === pane.activeTabId)?.sessionId || null;
+          const sessionId = resolvePanelSessionId(pane, { fallbackToFirst: false });
           const session = sessionId ? sessions.find((candidate) => candidate.id === sessionId) || null : null;
           return { pane, paneIndex, session };
         })
@@ -1249,7 +1251,7 @@ return undefined;
             && !pipBlocked
             && !zoomedPaneId
             && stageEntries.some((entry) => {
-              const activeTab = entry.pane.tabs.find((tab) => tab.id === entry.pane.activeTabId);
+              const activeTab = resolvePanelActiveTab(entry.pane, { fallbackToFirst: false });
               return Boolean(activeTab?.content && activeTab.content.kind !== 'tui');
             })
             ? REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_PX

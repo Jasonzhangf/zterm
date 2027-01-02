@@ -35,6 +35,7 @@ export * from './schedule/types';
 export * from './schedule/next-fire';
 export * from './shortcuts/terminal-shortcut-composer';
 export * from './workspace/workspace-model';
+export * from './workspace/panel-binding';
 export * from './workspace/split-tree-workspace';
 export * from './workspace/session-group-viewport';
 export * from './files/file-browser-core';

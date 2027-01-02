@@ -2,10 +2,14 @@ import type { RefObject } from 'react';
 import {
   buildMediaSourceKey,
   globalDecodedFrameSourceHub,
+  globalMediaDecoderPool,
   resolveDecodedCropRect,
   type DecodedCropRect,
   type DecodedFrameSourceHub,
   type DecodedPixelSlotRect,
+  type MediaDecoderPoolAttachOptions,
+  type MediaDecoderPoolDetachOptions,
+  type MediaDecoderPoolHandle,
 } from '@zterm/shared';
 
 export interface DecodedOverlayCompositeLayout {
@@ -242,6 +246,21 @@ export function subscribeFloatingLiveSurface(
       }
     }
   };
+}
+
+export function attachOverlayStreamToDecoderPool(
+  streamId: string,
+  mediaStream: MediaStream,
+  options: MediaDecoderPoolAttachOptions,
+): MediaDecoderPoolHandle {
+  return globalMediaDecoderPool.attachMediaStream(streamId, mediaStream, options);
+}
+
+export function detachOverlayStreamFromDecoderPool(
+  streamId: string,
+  options?: MediaDecoderPoolDetachOptions,
+): boolean {
+  return globalMediaDecoderPool.detachStream(streamId, options);
 }
 
 export function getFloatingLiveSurface(

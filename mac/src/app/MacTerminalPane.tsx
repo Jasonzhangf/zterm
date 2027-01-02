@@ -11,6 +11,7 @@ import {
   isDesktopDisplayTarget,
   readSelectedStageFontTier,
   readStageFontTierConfig,
+  resolvePanelActiveTab,
   resolveUiSurfaceLayout,
   supportsRemoteWindowHost,
   validateVirtualDisplayDimensions,
@@ -359,7 +360,7 @@ export function MacTerminalPane({
     containerIsPortrait: boolean,
   ) => void;
 }) {
-  const activeTab = pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0] ?? null;
+  const activeTab = resolvePanelActiveTab(pane, { fallbackToFirst: true });
   const paneLayout = resolveUiSurfaceLayout({
     platform: 'mac',
     surface: 'terminal-pane',

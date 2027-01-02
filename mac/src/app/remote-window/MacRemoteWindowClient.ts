@@ -41,6 +41,7 @@ import {
   createReceiverPlayoutController,
   createReceiverStatsTracker,
   createRemoteWindowAbrState,
+  globalMediaDecoderPool,
   isAtlasSlotQuarterScaled,
   normalizeHostStreamControlDescriptor,
   translateMacRemoteKeyEvent,
@@ -1941,6 +1942,9 @@ if ((confirmCleanup && this.stopRequest)) return undefined;
   this.telemetryState = createClientLinkTelemetryState();
   this.lastLoggedPathKey = null;
   const { streamId, activeTarget } = this.snapshot;
+  if (streamId) {
+    globalMediaDecoderPool.detachStream(streamId, { force: true });
+  }
   this.closePeerTransport();
     if ((streamId && activeTarget)) {
     const requestId = `mac-rw-stop-${Date.now()}-${Math.random().toString(36).slice(2)}`;

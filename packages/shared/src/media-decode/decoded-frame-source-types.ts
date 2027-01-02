@@ -76,3 +76,56 @@ export type DecodedSourceLeaseFacts = {
 export type DecodedSourceLeasePolicyRow = DecodedSourceLeaseFacts & {
   readonly disposition: DecodedSourceLeaseDisposition;
 };
+
+export type DecoderBackendKind = 'html-video-webrtc' | 'webcodecs-video-decoder' | 'none';
+
+export type DecoderBackendFacts = {
+  readonly hasMediaStream: boolean;
+  readonly hasEncodedChunkSource: boolean;
+  readonly webCodecsSupported: boolean;
+};
+
+export type DecoderBackendPolicyRow = DecoderBackendFacts & {
+  readonly backend: DecoderBackendKind;
+};
+
+export interface MediaDecoderPoolSlotLayout {
+  readonly windows: readonly {
+    readonly windowId: string;
+    readonly offsetX: number;
+    readonly offsetY: number;
+    readonly width: number;
+    readonly height: number;
+  }[];
+  readonly canvasWidth: number;
+  readonly canvasHeight: number;
+}
+
+export interface MediaDecoderPoolAttachOptions {
+  readonly hostKey: string;
+  readonly targetId: string;
+  readonly sessionId?: string | null;
+  readonly pasteShortcut?: 'cmd+v' | 'ctrl+v';
+  readonly canvasLayout?: MediaDecoderPoolSlotLayout | null;
+}
+
+export interface MediaDecoderPoolDetachOptions {
+  readonly force?: boolean;
+}
+
+export interface MediaDecoderPoolEntrySnapshot {
+  readonly streamId: string;
+  readonly hostKey: string;
+  readonly targetId: string;
+  readonly sourceKeys: readonly string[];
+  readonly detachedPendingLeaseRelease: boolean;
+  readonly backend: DecoderBackendKind;
+}
+
+export interface MediaDecoderPoolHandle {
+  readonly streamId: string;
+  readonly sourceKeys: readonly string[];
+  readonly video: HTMLVideoElement;
+  readonly updateLayout: (canvasLayout: MediaDecoderPoolSlotLayout | null) => readonly string[];
+  readonly detach: (options?: MediaDecoderPoolDetachOptions) => boolean;
+}

@@ -17,7 +17,7 @@ import type {
   AndroidWorkspaceState,
   Host,
 } from './types';
-import { extractCanonicalAppName } from '@zterm/shared';
+import { extractCanonicalAppName, resolvePanelActiveTab } from '@zterm/shared';
 import { resolveWorkspaceHostByConnectionRef } from './workspace-persistence';
 
 function hostToSyncedRef(host: Host): SyncedHostRef {
@@ -42,7 +42,7 @@ const items: SyncedWindowItem[] = [];
 let primaryItemId = '';
 flowLabel1: for (const pane of layout.panes) {
         if ((items.length >= 16)) break flowLabel1;
-    const tab = pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0];
+    const tab = resolvePanelActiveTab(pane, { fallbackToFirst: true });
         if ((!tab)) continue flowLabel1;
 
     const content = tab.content;
