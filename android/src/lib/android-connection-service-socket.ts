@@ -67,6 +67,7 @@ return (!flow) ? (0) : (Math.max(0, Math.floor(flow.nativeBufferedBytes + flow.s
   private muxReadyPayload: Record<string, unknown> | null = null;
   private muxReadyPayloadGeneration: string | null = null;
   private readySnapshot: AndroidConnectionServiceSnapshot | null = null;
+  private lastDiagnosticsSnapshot: AndroidConnectionServiceSnapshot | null = null;
   private readyChannelIds = new Set<string>();
   private projectedChannelIds = new Set<string>();
   private projectedChannelsGeneration: string | null = null;
@@ -254,9 +255,25 @@ return undefined;
     return Boolean(result?.ok);
   }
 
+  private rememberDiagnosticsSnapshot(snapshot: AndroidConnectionServiceSnapshot) {
+    const prior = this.readySnapshot ?? this.lastDiagnosticsSnapshot;
+    const nextRouteDiagnostics = Array.isArray(snapshot.routeDiagnostics) && snapshot.routeDiagnostics.length > 0
+      ? snapshot.routeDiagnostics.map((entry) => ({ ...entry }))
+      : prior?.routeDiagnostics;
+    this.lastDiagnosticsSnapshot = {
+      ...snapshot,
+      resolvedPath: snapshot.resolvedPath ?? prior?.resolvedPath ?? null,
+      resolvedRelayTransport: snapshot.resolvedRelayTransport ?? prior?.resolvedRelayTransport ?? null,
+      resolvedEndpoint: snapshot.resolvedEndpoint ?? prior?.resolvedEndpoint ?? null,
+      selectedIcePair: snapshot.selectedIcePair ?? prior?.selectedIcePair ?? null,
+      ...(nextRouteDiagnostics ? { routeDiagnostics: nextRouteDiagnostics } : {}),
+    };
+  }
+
   getDiagnostics() {
-    const route = this.readySnapshot?.route;
-    const resolvedPath = this.readySnapshot?.resolvedPath ?? (
+    const diagSnapshot = this.readySnapshot ?? this.lastDiagnosticsSnapshot;
+    const route = diagSnapshot?.route;
+    const resolvedPath = diagSnapshot?.resolvedPath ?? (
       route?.mode === 'manual'
         && (route.path === 'rtc-direct' || route.path === 'rtc-relay'
           || route.path === 'lan' || route.path === 'tailscale'
@@ -271,20 +288,35 @@ return undefined;
       : resolvedPath === 'rtc-direct' || resolvedPath === 'rtc-relay'
         ? 'webrtc'
         : 'auto';
+    const attempts = (diagSnapshot?.routeDiagnostics ?? []).map((entry) => {
+      const attemptReason = entry.reason || entry.failureCode || undefined;
+      return {
+        kind: (entry.path === 'rtc-direct' || entry.path === 'rtc-relay' ? 'rtc' : 'ws') as 'rtc' | 'ws',
+        path: entry.path as NonNullable<typeof resolvedPath>,
+        endpoint: entry.endpoint,
+        stage: entry.selected ? 'open' as const : 'error' as const,
+        ok: Boolean(entry.selected),
+        ...(attemptReason ? { reason: attemptReason } : {}),
+        ...(typeof entry.elapsedMs === 'number' ? { rttMs: entry.elapsedMs } : {}),
+      };
+    });
     return {
       mode,
       ...(resolvedPath ? { resolvedPath } : {}),
-      ...(this.readySnapshot?.resolvedRelayTransport
-        ? { resolvedRelayTransport: this.readySnapshot.resolvedRelayTransport }
+      ...(diagSnapshot?.resolvedRelayTransport
+        ? { resolvedRelayTransport: diagSnapshot.resolvedRelayTransport }
         : {}),
-      ...(this.readySnapshot?.resolvedEndpoint
-        ? { resolvedEndpoint: this.readySnapshot.resolvedEndpoint }
+      ...(diagSnapshot?.resolvedEndpoint
+        ? { resolvedEndpoint: diagSnapshot.resolvedEndpoint }
         : {}),
-      ...(this.readySnapshot?.selectedIcePair
-        ? { selectedIcePair: this.readySnapshot.selectedIcePair }
+      ...(diagSnapshot?.selectedIcePair
+        ? { selectedIcePair: diagSnapshot.selectedIcePair }
+        : {}),
+      ...(this.readyState !== WebSocket.OPEN && diagSnapshot?.error?.message
+        ? { reason: diagSnapshot.error.message }
         : {}),
       stage: this.readyState === WebSocket.OPEN ? 'open' as const : 'closed' as const,
-      attempts: [],
+      attempts,
     };
   }
 
@@ -297,6 +329,7 @@ return;
 }
 if ((snapshot.state === 'resolving-target' || snapshot.state === 'connecting')) {
 if ((snapshot.generation && this.retiredGenerations.has(snapshot.generation))) return undefined;
+this.rememberDiagnosticsSnapshot(snapshot);
 for (const __policyCond1 of [(this.readyGeneration)]) { if (__policyCond1) {
         if ((!snapshot.generation || snapshot.generation === this.readyGeneration)) { return; }
         this.clearProjectedChannels('service-reconnect', 'native_reconnect');
@@ -341,11 +374,13 @@ this.pendingGeneration = null;
 this.muxReadyPayload = { ...payload };
 this.muxReadyPayloadGeneration = snapshot.generation;
 this.readySnapshot = snapshot;
+this.rememberDiagnosticsSnapshot(snapshot);
 if ((this.readyState !== WebSocket.OPEN)) this.readyState = WebSocket.OPEN;
 this.reconcileSnapshotChannels(snapshot);
 return;
 }
 if ((snapshot.state === 'authentication-error' || snapshot.state === 'terminal-error')) {
+this.rememberDiagnosticsSnapshot(snapshot);
 this.reportFailure(snapshot.error?.message || snapshot.state, {
   authFailure: snapshot.state === 'authentication-error',
 });
@@ -355,6 +390,7 @@ if ((snapshot.state === 'backoff-reconnect')) {
       const hadReadyGeneration = Boolean(this.readyGeneration);
       const hadPendingGeneration = Boolean(this.pendingGeneration);
       if ((snapshot.generation && this.readyGeneration && snapshot.generation !== this.readyGeneration)) { return; }
+      this.rememberDiagnosticsSnapshot(snapshot);
       this.clearProjectedChannels('service-reconnect', 'native_reconnect');
       this.readyState = WebSocket.CLOSED;
       const retiredGeneration = snapshot.generation || this.readyGeneration || this.pendingGeneration;

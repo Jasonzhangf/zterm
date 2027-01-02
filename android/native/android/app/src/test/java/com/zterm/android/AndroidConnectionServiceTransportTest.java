@@ -4445,7 +4445,7 @@ public final class AndroidConnectionServiceTransportTest {
     public void fastReconnectBackoffStartsAt300msCapsAt15sAndKeepsFlowWatermarks() {
         assertEquals(300L, AndroidConnectionService.INITIAL_BACKOFF_MS);
         assertEquals(15_000L, AndroidConnectionService.MAX_BACKOFF_MS);
-        assertEquals(500L, AndroidConnectionService.VPN_SOFT_PROBE_TIMEOUT_MS);
+        assertEquals(1_500L, AndroidConnectionService.VPN_SOFT_PROBE_TIMEOUT_MS);
         assertEquals(40_000L, AndroidConnectionService.NETWORK_RECOVERY_WAKELOCK_TIMEOUT_MS);
         assertEquals(300L, AndroidConnectionService.computeBackoffDelayMs(0));
         assertEquals(600L, AndroidConnectionService.computeBackoffDelayMs(1));
@@ -4571,6 +4571,44 @@ public final class AndroidConnectionServiceTransportTest {
             diagClass.getDeclaredConstructor(runtime.getClass(), candidateClass);
         diagCtor.setAccessible(true);
         return diagCtor.newInstance(runtime, candidate);
+    }
+
+    @Test
+    public void defaultNetworkChangedSoftProbesDirectPathsAndStaysHealthyOnPong() throws Exception {
+        AndroidConnectionService.resetForTests();
+        try {
+            for (String directPath : new String[]{"lan", "ipv4", "ipv6"}) {
+                AndroidConnectionService svc = new AndroidConnectionService();
+                setField(svc, "workerHandler", new Handler(Looper.getMainLooper()));
+                List<String> sent = new ArrayList<>();
+                Object runtime = newRuntime(svc);
+                AndroidConnectionStateMachine sm = readyStateMachine();
+                setField(runtime, "stateMachine", sm);
+                setField(runtime, "generation", "gen-1");
+                setField(runtime, "transportNetworkGeneration", 0L);
+                setField(runtime, "networkEpoch", 0L);
+                setField(runtime, "socket", fakeSocket(sent, true));
+                setField(runtime, "committedCandidate",
+                    newCommittedDiagnostic(runtime, directPath, "ws://192.168.1.50:3333"));
+
+                Method handleTopology = runtime.getClass().getDeclaredMethod(
+                    "handleNetworkTopologyChange", String.class);
+                handleTopology.setAccessible(true);
+                assertEquals(directPath + " should soft-probe on default-network-changed",
+                    Boolean.TRUE, handleTopology.invoke(runtime, "default-network-changed"));
+                assertEquals("gen-1", field(runtime, "generation"));
+                assertEquals(1, sent.size());
+                assertEquals("mux-ping", new JSONObject(sent.get(0)).getString("type"));
+
+                Method handleMuxPong = runtime.getClass().getDeclaredMethod("handleMuxPong", JSONObject.class);
+                handleMuxPong.setAccessible(true);
+                handleMuxPong.invoke(runtime, new JSONObject().put("sentAt", System.currentTimeMillis() - 5L));
+                assertEquals(null, field(runtime, "networkTransitionProbeTimeoutTask"));
+                assertEquals(AndroidConnectionServiceSnapshot.State.HEALTHY, sm.readSnapshot().state);
+            }
+        } finally {
+            AndroidConnectionService.resetForTests();
+        }
     }
 
     @Test

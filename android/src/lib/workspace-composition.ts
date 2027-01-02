@@ -348,37 +348,84 @@ export function syncHostGroupRemovalInWorkspaceLayout(
   connectionRef: string,
   workspaceHosts: readonly Host[] | undefined,
   incomingMembers: readonly RemoteWindowActiveEncoderGroupMember[],
+  catalogTargets?: readonly RemoteWindowStreamTargetManifest[],
 ): AndroidWorkspaceState {
   const targetHostKey = resolveCanonicalMachineGroupKey(connectionRef, workspaceHosts);
-  const hostPanes: Array<{ paneId: string; targetId: string }> = [];
-  for (const pane of layout.panes) {
+  const hostPanes: Array<{ paneId: string; targetId: string; appBundleId?: string; ownerName?: string }> = [];
+  layout.panes.forEach((pane) => {
     const activeTab = resolvePanelActiveTab(pane, { fallbackToFirst: false });
     const content = activeTab?.content;
-    content
+    void (
+      content
       && (content.kind === 'stream' || content.kind === 'host-browser')
       && !isDisplayTargetRef(content.targetRef)
       && resolveCanonicalMachineGroupKey(content.connectionRef, workspaceHosts) === targetHostKey
-      ? hostPanes.push({ paneId: pane.id, targetId: content.targetRef })
-      : undefined;
-  }
+      && hostPanes.push({
+        paneId: pane.id,
+        targetId: content.targetRef,
+        appBundleId: content.appBundleId,
+        ownerName: content.ownerName,
+      })
+    );
+  });
   return hostPanes.length === 0 ? layout : (() => {
+    const usedMemberIds = new Set<string>();
+    const matchedByPaneId = new Map<string, string>();
+    // Pass 1: claim exact live targetId matches first so stale siblings cannot steal them.
+    hostPanes.forEach((hp) => {
+      const exact = incomingMembers.find((member) => !usedMemberIds.has(member.targetId) && member.targetId === hp.targetId);
+      void (exact && usedMemberIds.add(exact.targetId) && matchedByPaneId.set(hp.paneId, exact.targetId));
+    });
+    // Pass 2: match restarted apps with stale pid:windowId via catalog app identity.
+    hostPanes.forEach((hp) => {
+      const appMatch = matchedByPaneId.has(hp.paneId) ? undefined : incomingMembers.find((member) => {
+        const matchedTarget = !usedMemberIds.has(member.targetId)
+          ? matchCatalogTargetForMember(member, catalogTargets)
+          : undefined;
+        const bundleMatch = Boolean(
+          matchedTarget?.videoTarget.appBundleId
+          && hp.appBundleId
+          && matchedTarget.videoTarget.appBundleId === hp.appBundleId,
+        );
+        const ownerMatch = Boolean(
+          matchedTarget?.videoTarget.ownerName
+          && hp.ownerName
+          && matchedTarget.videoTarget.ownerName === hp.ownerName,
+        );
+        return bundleMatch || ownerMatch;
+      });
+      void (appMatch && usedMemberIds.add(appMatch.targetId) && matchedByPaneId.set(hp.paneId, appMatch.targetId));
+    });
+    const effectiveIdFor = (hp: { paneId: string; targetId: string }) => matchedByPaneId.get(hp.paneId) ?? hp.targetId;
     const activeHostPane = hostPanes.find((item) => item.paneId === layout.activePaneId);
     const synced = syncSharedGroupMemberSelection({
-      currentIds: hostPanes.map((item) => item.targetId),
-      activeId: activeHostPane?.targetId ?? null,
+      currentIds: hostPanes.map(effectiveIdFor),
+      activeId: activeHostPane ? effectiveIdFor(activeHostPane) : null,
       incomingMemberIds: incomingMembers.map((member) => member.targetId),
       mode: 'live-sync',
     });
     return !synced.changed ? layout : (() => {
       const removedTargetSet = new Set(synced.removedIds);
       const removedPaneIdSet = new Set(
-        hostPanes.filter((item) => removedTargetSet.has(item.targetId)).map((item) => item.paneId),
+        hostPanes.filter((item) => removedTargetSet.has(effectiveIdFor(item))).map((item) => item.paneId),
       );
-      const nextPanes = layout.panes.filter((pane) => !removedPaneIdSet.has(pane.id));
+      const nextPanes = layout.panes
+        .filter((pane) => !removedPaneIdSet.has(pane.id))
+        .map((pane) => {
+          const matchedTargetId = matchedByPaneId.get(pane.id);
+          return !matchedTargetId ? pane : {
+            ...pane,
+            tabs: pane.tabs.map((tab) => (
+              tab.id !== pane.activeTabId || !tab.content || tab.content.kind === 'tui' || tab.content.targetRef === matchedTargetId
+                ? tab
+                : { ...tab, content: { ...tab.content, targetRef: matchedTargetId } }
+            )),
+          };
+        });
       return nextPanes.length === 0 ? layout : (() => {
         const nextActivePaneId = layout.activePaneId && !removedPaneIdSet.has(layout.activePaneId)
           ? layout.activePaneId
-          : (hostPanes.find((item) => item.targetId === synced.nextActiveId && !removedPaneIdSet.has(item.paneId))?.paneId
+          : (hostPanes.find((item) => effectiveIdFor(item) === synced.nextActiveId && !removedPaneIdSet.has(item.paneId))?.paneId
             ?? nextPanes[0]!.id);
         return reconcileWorkspaceSplitTree({
           ...layout,

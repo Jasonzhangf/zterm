@@ -95,7 +95,7 @@ public class AndroidConnectionService extends Service {
     private static final long FOREGROUND_RESUME_PROBE_TIMEOUT_MS = 1_000L;
     static final long STALE_CONNECTING_AGE_MS = 15_000L;
     static final long ATTEMPT_WATCHDOG_TIMEOUT_MS = 18_000L;
-    static final long VPN_SOFT_PROBE_TIMEOUT_MS = 500L;
+    static final long VPN_SOFT_PROBE_TIMEOUT_MS = 1_500L;
     private static final long ROUTE_PROBE_FOREGROUND_INTERVAL_MS = 45_000L;
     private static final long ROUTE_PROBE_BACKGROUND_INTERVAL_MS = 120_000L;
     private static final long STANDBY_REPLY_TIMEOUT_MS = 3_000L;
@@ -4050,6 +4050,20 @@ public class AndroidConnectionService extends Service {
             startAttempt();
         }
 
+        private boolean hasDirectIpEndpoint() {
+            if (target == null) return false;
+            if (AndroidRouteHostFacts.nonEmpty(target.lanHost)) return true;
+            if (target.lanHosts != null) {
+                for (String host : target.lanHosts) {
+                    if (AndroidRouteHostFacts.nonEmpty(host)) return true;
+                }
+            }
+            if (AndroidRouteHostFacts.nonEmpty(target.ipv4Host)) return true;
+            if (AndroidRouteHostFacts.nonEmpty(target.ipv6Host)) return true;
+            return AndroidRouteHostFacts.nonEmpty(target.bridgeHost)
+                && !AndroidRouteHostFacts.isLikelyTailscale(target.bridgeHost);
+        }
+
         void retireForNetworkChange(String reason) {
             if (stopped) return;
             networkEpoch += 1L;
@@ -4059,7 +4073,8 @@ public class AndroidConnectionService extends Service {
             AndroidRouteDecisionEngine.NetworkRetireAction action =
                 AndroidRouteDecisionEngine.decideNetworkRetireAction(
                     reason, generation != null, inBackoff,
-                    networkCallback != null, activeDefaultNetwork != null);
+                    networkCallback != null, activeDefaultNetwork != null,
+                    hasDirectIpEndpoint());
             if (action == AndroidRouteDecisionEngine.NetworkRetireAction.IMMEDIATE_RECONNECT_FROM_BACKOFF) {
                 fireImmediateReconnectFromBackoff();
                 return;
