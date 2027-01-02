@@ -446,7 +446,7 @@ it('shows distinct status copy when waiting for host control transport versus br
   }
 });
 
-it('escalates recovery on attempt 3 via onEscalateRecovery instead of firing a duplicate stale retry', () => {
+it('escalates recovery on attempt 2 via onEscalateRecovery instead of firing a duplicate stale retry', () => {
   vi.useFakeTimers();
   const retry = vi.fn();
   const escalate = vi.fn(() => true);
@@ -461,14 +461,13 @@ it('escalates recovery on attempt 3 via onEscalateRecovery instead of firing a d
   }));
 
   act(() => vi.advanceTimersByTime(80));
-  act(() => vi.advanceTimersByTime(200));
-  expect(retry).toHaveBeenCalledTimes(2);
+  expect(retry).toHaveBeenCalledTimes(1);
   expect(escalate).not.toHaveBeenCalled();
 
-  act(() => vi.advanceTimersByTime(400));
+  act(() => vi.advanceTimersByTime(200));
   expect(escalate).toHaveBeenCalledTimes(1);
-  expect(escalate).toHaveBeenCalledWith(2);
-  expect(retry).toHaveBeenCalledTimes(2);
+  expect(escalate).toHaveBeenCalledWith(1);
+  expect(retry).toHaveBeenCalledTimes(1);
 });
 
 it('proceeds with auto-reconnect when navigator.onLine is false if session transport is ready', () => {

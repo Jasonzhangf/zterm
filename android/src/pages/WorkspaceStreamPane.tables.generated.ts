@@ -8,3 +8,9 @@ export const HOST_DISPLAY = [{ multi: false, positions: false, mode: 'single' },
 
 // @table:decisions id=workspace_stream_pane.preparation object=WorkspaceLayout module=workspace-stream-pane
 export const PREPARATION = [{ candidate: false, transactions: null, op: 'live' }, { candidate: true, transactions: true, op: 'host' }, { candidate: true, transactions: false, op: 'local' }] as const;
+
+// @table:decisions id=workspace_stream_pane.control_recover_policy object=WorkspaceLayout module=workspace-stream-pane
+export const CONTROL_RECOVER_POLICY = Object.freeze([{ isConnecting: true, attempt: 0, delayMs: 2500 }, { isConnecting: true, attempt: 1, delayMs: 2500 }, { isConnecting: true, attempt: 2, delayMs: 2500 }, { isConnecting: true, attempt: 3, delayMs: 2500 }, { isConnecting: false, attempt: 0, delayMs: 0 }, { isConnecting: false, attempt: 1, delayMs: 500 }, { isConnecting: false, attempt: 2, delayMs: 1000 }, { isConnecting: false, attempt: 3, delayMs: 2000 }] as const);
+
+// @table:decisions id=workspace_stream_pane.targets_timeout_policy object=WorkspaceLayout module=workspace-stream-pane
+export const TARGETS_TIMEOUT_POLICY = Object.freeze([{ scope: 'initial', timeoutMs: 3000, retryDelayMs: 600, maxAutoRecoveries: 3 }, { scope: 'escalated', timeoutMs: 2500, retryDelayMs: 0, maxAutoRecoveries: 1 }] as const);

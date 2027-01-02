@@ -1,4 +1,4 @@
-import { MEMBER_CHECKS, HOST_DISPLAY, PREPARATION } from './WorkspaceStreamPane.tables.generated';
+import { MEMBER_CHECKS, HOST_DISPLAY, PREPARATION, CONTROL_RECOVER_POLICY, TARGETS_TIMEOUT_POLICY } from './WorkspaceStreamPane.tables.generated';
 // @policy-pep
 import { decideWorkspaceExact, decideWorkspaceStreamMember } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -316,9 +316,10 @@ setRegistrationExpired(false);
 const timer = window.setTimeout(() => setRegistrationExpired(true), 12000);
 return () => window.clearTimeout(timer);
 })(), [awaitingRegistration, pendingId]);
-const INITIAL_TARGETS_REQUEST_TIMEOUT_MS = 6_000;
-const INITIAL_TARGETS_MAX_AUTO_RECOVERIES = 3;
-const INITIAL_TARGETS_RETRY_DELAY_MS = 1_800;
+const initialTargetsPolicy = decideWorkspaceExact(TARGETS_TIMEOUT_POLICY, { scope: 'initial' });
+const INITIAL_TARGETS_REQUEST_TIMEOUT_MS = initialTargetsPolicy.timeoutMs;
+const INITIAL_TARGETS_MAX_AUTO_RECOVERIES = initialTargetsPolicy.maxAutoRecoveries;
+const INITIAL_TARGETS_RETRY_DELAY_MS = initialTargetsPolicy.retryDelayMs;
 useEffect(() => {
   initialTargetsRecoveryAttemptRef.current = 0;
 }, [launch, canonicalHostKey]);
@@ -560,13 +561,12 @@ useEffect(() => {
       : prev)
   );
 }, [boundSession, fallbackConnectedControl, launch, workspaceCandidate]);
-const CONTROL_RECOVER_DELAYS_MS = [0, 1500, 3000, 5000] as const;
-const STUCK_CONNECTING_FORCE_RECOVER_MS = 8_000;
 const setupControlRecoverEffect = () => {
   const isConnecting = session?.state === 'connecting' || session?.state === 'reconnecting';
   const attempt = controlRecoverAttemptRef.current;
-  const delay = attempt < CONTROL_RECOVER_DELAYS_MS.length
-    ? (isConnecting ? STUCK_CONNECTING_FORCE_RECOVER_MS : CONTROL_RECOVER_DELAYS_MS[attempt]!)
+  const maxRecoverAttempts = CONTROL_RECOVER_POLICY.filter((row) => row.isConnecting === isConnecting).length;
+  const delay = attempt < maxRecoverAttempts
+    ? decideWorkspaceExact(CONTROL_RECOVER_POLICY, { isConnecting, attempt }).delayMs
     : null;
   clearControlRecoverTimer();
   delay !== null && (controlRecoverTimerRef.current = window.setTimeout(() => {
@@ -627,8 +627,9 @@ const applyEscalatedTargets = (sessionId: string, targets: RemoteWindowStreamTar
 const startEscalatedTargetRefresh = (sessionId: string): boolean => {
   escalatingRef.current = true;
   let timeoutId: number | null = null;
+  const escalatedTargetsPolicy = decideWorkspaceExact(TARGETS_TIMEOUT_POLICY, { scope: 'escalated' });
   const timeoutPromise = new Promise<never>((_resolve, reject) => {
-    timeoutId = window.setTimeout(() => reject(new Error('targets-timeout')), 4000);
+    timeoutId = window.setTimeout(() => reject(new Error('targets-timeout')), escalatedTargetsPolicy.timeoutMs);
   });
   void Promise.race([requestTargets!(sessionId), timeoutPromise])
     .then(({ targets }) => { mounted.current && applyEscalatedTargets(sessionId, targets); })
@@ -811,4 +812,4 @@ if ((message || !intent || !renderRemoteWindow || !onRequestRemoteWindowStreamSt
 }
 }
 
-export { MEMBER_CHECKS, HOST_DISPLAY, PREPARATION };
+export { MEMBER_CHECKS, HOST_DISPLAY, PREPARATION, CONTROL_RECOVER_POLICY, TARGETS_TIMEOUT_POLICY };

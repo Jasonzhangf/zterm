@@ -114,7 +114,7 @@ export interface RemoteWindowReceiverStartupTelemetry {
   overviewTrackAttachedAt?: number;
 }
 
-export const REMOTE_WINDOW_RECEIVER_TRACK_TIMEOUT_MS = 25_000;
+export const REMOTE_WINDOW_RECEIVER_TRACK_TIMEOUT_MS = 10_000;
 const RTC_NEGOTIATION_STEP_TIMEOUT_MS = 5_000;
 
 type RemoteWindowVideoLane = 'focus' | 'overview';

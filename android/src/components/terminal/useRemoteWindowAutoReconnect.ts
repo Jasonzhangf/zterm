@@ -11,8 +11,10 @@ import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-r
 import { subscribeNativeForegroundResume, subscribeNativeNetworkChange } from '../../lib/native-lifecycle-channel';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import {
+  isRemoteWindowNonRetryableError,
   reduceRemoteWindowRecoveryDecision,
   resolveRemoteWindowLivenessProbeDelayMs,
+  shouldEscalateRemoteWindowRecovery,
 } from './remote-window-recovery-state';
 
 export interface UseRemoteWindowAutoReconnectOptions {
@@ -108,17 +110,7 @@ return undefined;
   const autoReconnectSuppressed = suppressAutoReconnect
     || (state.phase === 'targetLocked'
     && state.streamStatus === 'error'
-    && Boolean(
-      state.streamErrorMessage?.includes('已被其他设备')
-      || state.streamErrorMessage?.includes('正在被其他设备')
-      || state.streamErrorMessage?.includes('remote_window_stream_occupied')
-      || state.streamErrorMessage?.includes('remote_window_takeover')
-      || state.streamErrorMessage?.includes('编码资源已满')
-      || state.streamErrorMessage?.includes('remote_window_encoder_budget_exceeded')
-      || state.streamErrorMessage?.includes('remote_window_screen_recording_denied')
-      || state.streamErrorMessage?.includes('屏幕录制')
-      || state.streamErrorMessage?.includes('已锁屏'),
-    ));
+    && isRemoteWindowNonRetryableError(state.streamErrorMessage));
   const isErrorOrWaiting = state.phase === 'targetLocked' && state.streamStatus === 'error' && !autoReconnectSuppressed;
   const directRouteAvailable = Boolean(hasDirectIpRoute)
     || Boolean(
@@ -269,7 +261,7 @@ reconnectTimerRef.current = window.setTimeout(() => {
       const nextIcePolicy = deriveIceTransportPolicy(routeMemoryRef.current);
       const shouldEscalate = sessionTransportReady
         && Boolean(onEscalateRecoveryRef.current)
-        && (reconnectAttempt === 2 || reconnectAttempt === 5);
+        && shouldEscalateRemoteWindowRecovery(reconnectAttempt);
       const escalated = shouldEscalate ? onEscalateRecoveryRef.current?.(reconnectAttempt) === true : false;
       setReconnectAttempt(nextAttempt);
       const recordEscalated = () => {

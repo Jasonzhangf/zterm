@@ -347,7 +347,7 @@ describe('useRemoteWindowPlayback owner', () => {
         await Promise.resolve();
       });
     }
-    expect(readMediaActivityRef.current).toHaveBeenCalledTimes(burst || delay ? 5 : 4);
+    expect(readMediaActivityRef.current).toHaveBeenCalledTimes(burst ? 5 : delay ? 4 : 3);
     expect(onProjectionError).toHaveBeenCalledTimes(1);
     expect(onProjectionError).toHaveBeenCalledWith('remote window video receive stopped after foreground resume');
     expect(video.srcObject).toBe(receiver);
