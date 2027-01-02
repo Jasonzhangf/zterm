@@ -116,12 +116,6 @@
       "hiddenIife": 2,
       "conditionalLoop": 0
     },
-    "android/src/lib/monitor-probe/mock-monitor-probe.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
     "android/src/lib/remote-screenshot-preview-runtime.ts": {
       "total": 1,
       "hiddenId": 0,

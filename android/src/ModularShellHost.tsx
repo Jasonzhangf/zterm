@@ -15,7 +15,7 @@ import {
 } from './lib/shell-skeleton';
 import type { TraversalRelayDeviceSnapshot } from './lib/types';
 import { createMonitorShellModuleConfig } from './modules/monitor';
-import { MockMonitorStage } from './modules/monitor/MockMonitorViews';
+import { MonitorStage } from './modules/monitor/MonitorViews';
 import { SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE } from './lib/mobile-ui';
 import { resolveEffectiveTerminalShellSkin } from './lib/terminal-shell-skin';
 
@@ -93,7 +93,7 @@ function SingleTrackMonitorOverlay({
     const monitorModule = createMonitorShellModuleConfig({
       probe: monitorProbe,
       StageComponent: (stageProps) => (
-        <MockMonitorStage {...stageProps} onOpenLogin={onOpenLogin} />
+        <MonitorStage {...stageProps} onOpenLogin={onOpenLogin} />
       ),
     });
     const modules: readonly AnyShellModuleConfig[] = [monitorModule];

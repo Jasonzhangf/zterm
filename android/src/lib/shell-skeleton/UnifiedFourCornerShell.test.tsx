@@ -83,7 +83,7 @@ describe('UnifiedFourCornerShell (Monitor overlay shell)', () => {
       </React.StrictMode>,
     );
 
-    expect(screen.getByTestId('mock-monitor-stage')).toBeTruthy();
+    expect(screen.getByTestId('monitor-stage')).toBeTruthy();
     expect(screen.getByTestId('corner-trigger-tl').textContent).toContain('监控');
   });
 
