@@ -476,7 +476,44 @@ export function publishMacStageDecodedSource(
       : undefined,
   });
   const lease = hub.acquireLease(sourceKey, 'panel');
+
+  const videoEl = videoRef.current as (HTMLVideoElement & {
+    requestVideoFrameCallback?: (cb: () => void) => number;
+    cancelVideoFrameCallback?: (id: number) => void;
+  }) | null;
+  let disposed = false;
+  let rvfcId: number | null = null;
+  const emitFrame = () => {
+    if (!disposed) {
+      hub.notifyFrame(sourceKey);
+    }
+  };
+  const scheduleRvfc = () => {
+    if (disposed || !videoEl || typeof videoEl.requestVideoFrameCallback !== 'function') {
+      return;
+    }
+    rvfcId = videoEl.requestVideoFrameCallback(() => {
+      rvfcId = null;
+      emitFrame();
+      scheduleRvfc();
+    });
+  };
+  if (videoEl) {
+    videoEl.addEventListener('loadeddata', emitFrame);
+    videoEl.addEventListener('timeupdate', emitFrame);
+    scheduleRvfc();
+  }
+
   return () => {
+    disposed = true;
+    if (videoEl) {
+      videoEl.removeEventListener('loadeddata', emitFrame);
+      videoEl.removeEventListener('timeupdate', emitFrame);
+      if (rvfcId !== null && typeof videoEl.cancelVideoFrameCallback === 'function') {
+        videoEl.cancelVideoFrameCallback(rvfcId);
+        rvfcId = null;
+      }
+    }
     lease.release();
     unpublish();
   };

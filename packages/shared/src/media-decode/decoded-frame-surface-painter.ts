@@ -1,3 +1,7 @@
+import {
+  createDecodedGpuCanvasPainter,
+  type FocusCanvasGpuRenderer,
+} from './decoded-frame-gpu-painter';
 import type { DecodedConsumerKind, DecodedFrameView } from './decoded-frame-source-types';
 import type { DecodedFrameSourceHub } from './decoded-frame-source-hub';
 
@@ -18,6 +22,9 @@ export interface DecodedCanvasConsumerOptions {
   readonly consumerKind: DecodedConsumerKind;
   readonly getCanvas: () => HTMLCanvasElement | null;
   readonly runRafSync?: boolean;
+  readonly preferGpu?: boolean;
+  readonly eventDriven?: boolean;
+  readonly minIntervalMs?: number;
   readonly onFrameAvailability?: (hasFrame: boolean) => void;
   readonly onAspect?: (aspect: number) => void;
   readonly fallbackProvider?: () => LegacyFallbackDrawableSource | null;
@@ -26,6 +33,22 @@ export interface DecodedCanvasConsumerOptions {
 export interface DecodedCanvasConsumerHandle {
   readonly dispose: () => void;
   readonly paintOnce: () => boolean;
+}
+
+interface LastPaintedSignature {
+  readonly generation: number;
+  readonly frameSeq: number;
+  readonly drawable: HTMLVideoElement | HTMLCanvasElement;
+  readonly sx: number;
+  readonly sy: number;
+  readonly sw: number;
+  readonly sh: number;
+}
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
 }
 
 export function paintDecodedFrameToCanvas(
@@ -136,6 +159,9 @@ export function createDecodedCanvasConsumer(
     consumerKind,
     getCanvas,
     runRafSync = false,
+    preferGpu = false,
+    eventDriven = false,
+    minIntervalMs = 0,
     onFrameAvailability,
     onAspect,
     fallbackProvider,
@@ -145,7 +171,50 @@ export function createDecodedCanvasConsumer(
   let disposed = false;
   let lastAvailable: boolean | null = null;
   let lastAspect: number | null = null;
+  let lastPainted: LastPaintedSignature | null = null;
+  let lastPaintTimeMs = -Infinity;
   let rafId: number | null = null;
+  let cachedGpuCanvas: HTMLCanvasElement | null = null;
+  let gpuRenderer: FocusCanvasGpuRenderer | null = null;
+
+  const disposeGpuRenderer = () => {
+    if (gpuRenderer) {
+      gpuRenderer.dispose();
+      gpuRenderer = null;
+    }
+    cachedGpuCanvas = null;
+  };
+
+  const drawView = (canvas: HTMLCanvasElement, view: DecodedFrameView): boolean => {
+    const destW = Math.max(1, Math.round(view.crop.sw));
+    const destH = Math.max(1, Math.round(view.crop.sh));
+    if (canvas.width !== destW || canvas.height !== destH) {
+      canvas.width = destW;
+      canvas.height = destH;
+    }
+    if (preferGpu) {
+      if (cachedGpuCanvas !== canvas) {
+        disposeGpuRenderer();
+        cachedGpuCanvas = canvas;
+        gpuRenderer = createDecodedGpuCanvasPainter(canvas);
+      }
+      if (gpuRenderer && gpuRenderer.backend !== 'none' && !gpuRenderer.isContextLost()) {
+        try {
+          const ok = gpuRenderer.draw(view.drawable, {
+            cropX: view.crop.sx,
+            cropY: view.crop.sy,
+            cropW: view.crop.sw,
+            cropH: view.crop.sh,
+          });
+          if (ok) return true;
+        } catch {
+          // Hold previous painted frame on transient read error; never clear to black.
+          return false;
+        }
+      }
+    }
+    return paintDecodedFrameToCanvas(canvas, view);
+  };
 
   const reportMeta = (view: DecodedFrameView | null, aspectOverride: number | null) => {
     const available = Boolean(view);
@@ -162,6 +231,18 @@ export function createDecodedCanvasConsumer(
     }
   };
 
+  const isDuplicateFrame = (view: DecodedFrameView): boolean => (
+    view.frameSeq > 0
+    && lastPainted !== null
+    && lastPainted.generation === view.generation
+    && lastPainted.frameSeq === view.frameSeq
+    && lastPainted.drawable === view.drawable
+    && lastPainted.sx === view.crop.sx
+    && lastPainted.sy === view.crop.sy
+    && lastPainted.sw === view.crop.sw
+    && lastPainted.sh === view.crop.sh
+  );
+
   const paintFromView = (view: DecodedFrameView | null): boolean => {
     if (disposed) {
       return false;
@@ -172,16 +253,35 @@ export function createDecodedCanvasConsumer(
       reportMeta(fallbackView, fallback?.getIntrinsicAspect?.() ?? null);
       const canvas = getCanvas();
       if (canvas && fallbackView) {
-        return paintDecodedFrameToCanvas(canvas, fallbackView);
+        return drawView(canvas, fallbackView);
       }
       return false;
     }
     reportMeta(view, null);
+    if (isDuplicateFrame(view)) {
+      return false;
+    }
+    if (minIntervalMs > 0 && lastPainted !== null && (nowMs() - lastPaintTimeMs) < minIntervalMs) {
+      return false;
+    }
     const canvas = getCanvas();
     if (!canvas) {
       return false;
     }
-    return paintDecodedFrameToCanvas(canvas, view);
+    const painted = drawView(canvas, view);
+    if (painted) {
+      lastPaintTimeMs = nowMs();
+      lastPainted = {
+        generation: view.generation,
+        frameSeq: view.frameSeq,
+        drawable: view.drawable,
+        sx: view.crop.sx,
+        sy: view.crop.sy,
+        sw: view.crop.sw,
+        sh: view.crop.sh,
+      };
+    }
+    return painted;
   };
 
   let isInitialSubscribeCall = true;
@@ -191,7 +291,7 @@ export function createDecodedCanvasConsumer(
     }
     if (isInitialSubscribeCall) {
       isInitialSubscribeCall = false;
-      if (!view && runRafSync) {
+      if (!view && runRafSync && !eventDriven) {
         const fallback = fallbackProvider?.() ?? null;
         reportMeta(readLegacyFallbackView(keyOrAlias, fallback), fallback?.getIntrinsicAspect?.() ?? null);
         return;
@@ -203,11 +303,20 @@ export function createDecodedCanvasConsumer(
   const paintOnce = (): boolean => paintFromView(hub.readFrameView(keyOrAlias));
 
   const startRafLoop = () => {
-    if (!runRafSync || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+    if (
+      !runRafSync
+      || (eventDriven && hub.hasSource(keyOrAlias))
+      || typeof window === 'undefined'
+      || typeof window.requestAnimationFrame !== 'function'
+    ) {
       return;
     }
     const tick = () => {
       if (disposed) {
+        return;
+      }
+      if (eventDriven && hub.hasSource(keyOrAlias)) {
+        rafId = null;
         return;
       }
       paintOnce();
@@ -230,6 +339,7 @@ export function createDecodedCanvasConsumer(
         rafId = null;
       }
       unsubscribe();
+      disposeGpuRenderer();
       lease.release();
     },
   };

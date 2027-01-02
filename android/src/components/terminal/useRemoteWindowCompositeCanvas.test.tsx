@@ -11,6 +11,7 @@ afterEach(() => {
 
 describe('useRemoteWindowCompositeCanvas projection owner', () => {
   it('keeps the complete atlas slot at its own aspect ratio until CSS fits the preview, without cropping the main canvas', () => {
+    vi.spyOn(performance, 'now').mockReturnValue(1_000);
     const receiver = {} as MediaStream;
     const video = document.createElement('video');
     Object.defineProperties(video, {
@@ -628,5 +629,45 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     expect(p2.hasAttribute('data-preview-ready')).toBe(true);
     expect(p1Ctx.drawImage.mock.calls.length).toBeGreaterThan(p1DrawsBefore);
     expect(p2Ctx.drawImage.mock.calls.length).toBeGreaterThan(p2DrawsBefore);
+  });
+
+  it('skips redundant 2D thumbnail draw when preview canvas is driven by hubPreviewConsumer', () => {
+    const receiver = {} as MediaStream;
+    const video = document.createElement('video');
+    Object.defineProperties(video, {
+      readyState: { value: 2 }, videoWidth: { value: 1920 }, videoHeight: { value: 1080 },
+    });
+    video.srcObject = receiver;
+    const focus = document.createElement('canvas');
+    const thumb = document.createElement('canvas');
+    thumb.dataset.hubPreviewConsumer = 'true';
+    Object.defineProperties(thumb, { clientWidth: { value: 160 }, clientHeight: { value: 120 } });
+    const main = { drawImage: vi.fn() };
+    const small = { clearRect: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn() };
+    focus.getContext = vi.fn((id: string) => (id === '2d' ? main : null)) as unknown as HTMLCanvasElement['getContext'];
+    thumb.getContext = vi.fn(() => small) as unknown as HTMLCanvasElement['getContext'];
+    const windows = [
+      { windowId: 'app-window:1:1', offsetX: 0, offsetY: 0, width: 5000, height: 5000 },
+      { windowId: 'app-window:1:2', offsetX: 5000, offsetY: 0, width: 5000, height: 5000 },
+    ];
+    let draw!: (frame: RemoteWindowDecodedFrame) => void;
+    renderHook(() => useRemoteWindowCompositeCanvas({
+      layout: { windows, canvasWidth: 10000, canvasHeight: 10000 },
+      focusedWindow: windows[0],
+      overviewCropVisible: false,
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      videoElementRef: { current: video },
+      overviewVideoElementRef: { current: null },
+      overviewCanvasRef: { current: null },
+      focusDisplayCanvasRef: { current: focus },
+      thumbnailCanvasRefs: { current: new Map() },
+      workspaceAtlasPreviews: new Map([['app-window:1:2', thumb]]),
+      subscribeDecodedFrame: (callback) => { draw = callback; return () => {}; },
+    }));
+
+    act(() => draw({ video, lane: 'focus', presentedFrames: 1 }));
+    expect(main.drawImage).toHaveBeenCalledTimes(1);
+    expect(small.drawImage).not.toHaveBeenCalled();
   });
 });

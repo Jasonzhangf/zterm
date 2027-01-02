@@ -1,5 +1,5 @@
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { PaneStage, type PanePlatform, type PaneSlotDefinition, type SplitTreeNode, type SplitTreeTab, type SplitTreePlacement } from "@zterm/shared";
+import { PaneStage, paintTuiBufferPreviewToCanvas, type PanePlatform, type PaneSlotDefinition, type SplitTreeNode, type SplitTreeTab, type SplitTreePlacement } from "@zterm/shared";
 import { TerminalView } from "../components/TerminalView";
 import { AmbientButton, MinimalIcon } from "../components/ambient";
 import type { SessionRenderBufferStore } from "../lib/session-render-buffer-store";
@@ -25,10 +25,12 @@ function ScaledTuiPreviewShell({
   children: ReactNode;
 }) {
   const outerRef = useRef<HTMLDivElement | null>(null);
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [thumbSize, setThumbSize] = useState<{ width: number; height: number } | null>(null);
   const [bufferCols, setBufferCols] = useState<number>(
     () => sessionBufferStore?.getSnapshot(sessionId)?.buffer.cols || 80,
   );
+  const useCanvasPreview = Boolean(scaled && sessionBufferStore);
 
   useLayoutEffect(() => {
 if ((!scaled)) return undefined;
@@ -53,13 +55,18 @@ return () => observer.disconnect();
 
   useEffect(() => {
 if ((!scaled || !sessionBufferStore)) return undefined;
-const syncCols = () => {
-      const nextCols = sessionBufferStore.getSnapshot(sessionId)?.buffer.cols || 80;
+const syncPreview = () => {
+      const snapshot = sessionBufferStore.getSnapshot(sessionId);
+      const nextCols = snapshot?.buffer.cols || 80;
       setBufferCols((prev) => (prev === nextCols ? prev : nextCols));
+      const canvas = previewCanvasRef.current;
+      if (canvas) {
+        paintTuiBufferPreviewToCanvas(canvas, snapshot?.buffer ?? null, { fontSize });
+      }
     };
-syncCols();
-return sessionBufferStore.subscribe(sessionId, syncCols);
-}, [scaled, sessionBufferStore, sessionId]);
+syncPreview();
+return sessionBufferStore.subscribe(sessionId, syncPreview);
+}, [fontSize, scaled, sessionBufferStore, sessionId]);
 
   const effectiveCols = Math.max(40, bufferCols || 80);
   const charWidthPx = Math.max(6, fontSize * 0.62);
@@ -115,7 +122,15 @@ return sessionBufferStore.subscribe(sessionId, syncCols);
               }
         }
       >
-        {children}
+        {useCanvasPreview ? (
+          <canvas
+            ref={previewCanvasRef}
+            data-testid="tui-preview-canvas"
+            style={{ width: "100%", height: "100%", display: "block", pointerEvents: "none" }}
+          />
+        ) : (
+          children
+        )}
       </div>
     </div>
   );

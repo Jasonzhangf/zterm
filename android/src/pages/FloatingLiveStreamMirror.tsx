@@ -228,6 +228,7 @@ export function FloatingLiveStreamMirror({
       consumerKind: 'floating',
       getCanvas: () => canvasRef.current,
       runRafSync: renderDecision.runRafBlit,
+      preferGpu: true,
       onFrameAvailability: (available) => {
         setHasDrawable((prev) => (prev === available ? prev : available));
       },

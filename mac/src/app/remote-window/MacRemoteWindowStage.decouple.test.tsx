@@ -52,6 +52,34 @@ describe('MacRemoteWindowStage decode/display decoupling', () => {
     expect(globalDecodedFrameSourceHub.readFrameView(sourceKey)).toBeNull();
   });
 
+  it('emits event-driven hub frame notifications on video loadeddata and cleans up listeners', () => {
+    const videoEl = document.createElement('video');
+    Object.defineProperty(videoEl, 'readyState', { value: 4, configurable: true });
+    Object.defineProperty(videoEl, 'videoWidth', { value: 1280, configurable: true });
+    Object.defineProperty(videoEl, 'videoHeight', { value: 720, configurable: true });
+
+    const dispose = publishMacStageDecodedSource({
+      hostKey: 'mac-rvfc',
+      streamId: 'stream-rvfc-1',
+      targetId: 'win-rvfc-1',
+      videoRef: { current: videoEl },
+    });
+
+    const sourceKey = buildMediaSourceKey('mac-rvfc', 'win-rvfc-1');
+    const seenSeqs: number[] = [];
+    const unsub = globalDecodedFrameSourceHub.subscribeFrame(sourceKey, (view) => {
+      if (view) seenSeqs.push(view.frameSeq);
+    });
+
+    videoEl.dispatchEvent(new Event('loadeddata'));
+    expect(seenSeqs).toEqual([0, 1]);
+
+    dispose();
+    videoEl.dispatchEvent(new Event('loadeddata'));
+    expect(seenSeqs).toEqual([0, 1]);
+    unsub();
+  });
+
   it('keeps the single <video> DOM node alive across uncropped and cropped-aspect-box transitions', () => {
     const transport = createMockTransport();
     const { container, rerender } = render(
