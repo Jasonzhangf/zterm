@@ -1507,9 +1507,9 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             // native resolution (and demote remaining panes to 1/4 scale).
                             if old_key.target_pid == workspace_atlas::ATLAS_PID {
                                 let sub_tuples = stream_start::collect_atlas_subscriber_tuples(&state, old_key).await;
-                                let promoted = {
-                                    let mut metas = state.atlas_metas.lock().await;
-                                    metas.get_mut(&old_key).and_then(|meta| {
+                                let candidate_promotion = {
+                                    let metas = state.atlas_metas.lock().await;
+                                    metas.get(&old_key).and_then(|meta| {
                                         let agg = workspace_atlas::aggregate_atlas_subscribers(&sub_tuples, &meta.members);
                                         let desired_mode = workspace_atlas::resolve_atlas_packing_mode_for_policy(
                                             agg.effective_override,
@@ -1518,10 +1518,9 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                         );
                                         let mode_matches = meta.mode == desired_mode
                                             && desired_mode == workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter;
-                                        let changed = mode_matches
-                                            && !agg.union_primaries.is_empty()
+                                        let primaries_changed = !agg.union_primaries.is_empty()
                                             && meta.primaries != agg.union_primaries;
-                                        changed.then_some(()).and_then(|_| {
+                                        (mode_matches && primaries_changed).then_some(()).and_then(|_| {
                                             workspace_atlas::compute_multi_primary_secondary_tiles(
                                                 &meta.members,
                                                 &agg.union_primaries,
@@ -1530,54 +1529,80 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                                 meta.secondary_fps_divisor,
                                             )
                                             .map(|atlas| {
-                                                meta.primaries = agg.union_primaries.clone();
-                                                meta.primary = agg.union_primaries.first().copied().unwrap_or(meta.primary);
-                                                meta.policy_override = agg.effective_override;
-                                                (atlas, agg.union_primary_target_ids, agg.effective_override)
+                                                (
+                                                    atlas,
+                                                    agg.union_primaries,
+                                                    agg.union_primary_target_ids,
+                                                    agg.effective_override,
+                                                )
                                             })
                                         })
                                     })
                                 };
-                                if let Some((atlas, primary_target_ids, effective_override)) = promoted {
-                                    let updated_ok = {
-                                        let cap_opt = state.shared_encoders.lock().await.get(&old_key).cloned();
-                                        cap_opt.is_some_and(|cap| cap.update_atlas_tiles(&atlas.tiles))
-                                    };
-                                    if updated_ok {
-                                        reconcile_shared_encoder(old_key, &state).await;
-                                        let subs: Vec<(String, encoder_pool::OutboundWsTx)> = {
-                                            let mut guard = state.active_streams.lock().await;
-                                            let mut out = Vec::new();
-                                            for (sid, active) in guard.iter_mut() {
-                                                if active.encoder_key == old_key {
-                                                    active.workspace_atlas = Some(atlas.layout.clone());
-                                                    out.push((sid.clone(), active.out_tx.clone()));
+                                if let Some((atlas, union_primaries, primary_target_ids, effective_override)) = candidate_promotion {
+                                    let cap_opt = state.shared_encoders.lock().await.get(&old_key).cloned();
+                                    let cap_dims = cap_opt.as_ref().map(|c| c.dimensions());
+                                    let action = workspace_atlas::decide_atlas_focus_promotion_action(
+                                        true,
+                                        true,
+                                        cap_dims == Some(atlas.canvas),
+                                    );
+                                    if action == workspace_atlas::AtlasFocusPromotionAction::UpdateTilesInPlace {
+                                        let updated_ok = cap_opt.is_some_and(|cap| cap.update_atlas_tiles(&atlas.tiles));
+                                        if updated_ok {
+                                            {
+                                                let mut metas = state.atlas_metas.lock().await;
+                                                if let Some(meta) = metas.get_mut(&old_key) {
+                                                    meta.primaries = union_primaries;
+                                                    meta.primary = meta.primaries.first().copied().unwrap_or(meta.primary);
+                                                    meta.policy_override = effective_override;
                                                 }
                                             }
-                                            out
-                                        };
-                                        let rev = state.atlas_layout_rev.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                                        for (sid, tx) in subs {
-                                            let _ = tx.send(json!({
-                                                "type": "remote-window-atlas-layout",
-                                                "payload": {
-                                                    "streamId": sid,
-                                                    "layoutRev": rev,
-                                                    "packingMode": atlas.meta.mode.as_wire(),
-                                                    "atlasPolicyOverride": effective_override.as_wire(),
-                                                    "primaryTargetIds": primary_target_ids,
-                                                    "secondaryFpsDivisor": atlas.meta.secondary_fps_divisor,
-                                                    "atlasBounds": { "x": 0, "y": 0, "w": atlas.canvas.0, "h": atlas.canvas.1 },
-                                                    "tiledLayout": atlas.layout,
+                                            reconcile_shared_encoder(old_key, &state).await;
+                                            let subs: Vec<(String, encoder_pool::OutboundWsTx)> = {
+                                                let mut guard = state.active_streams.lock().await;
+                                                let mut out = Vec::new();
+                                                for (sid, active) in guard.iter_mut() {
+                                                    if active.encoder_key == old_key {
+                                                        active.workspace_atlas = Some(atlas.layout.clone());
+                                                        active.canvas_width = atlas.canvas.0;
+                                                        active.canvas_height = atlas.canvas.1;
+                                                        out.push((sid.clone(), active.out_tx.clone()));
+                                                    }
                                                 }
-                                            }));
+                                                out
+                                            };
+                                            let rev = state.atlas_layout_rev.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                                            for (sid, tx) in subs {
+                                                let _ = tx.send(json!({
+                                                    "type": "remote-window-atlas-layout",
+                                                    "payload": {
+                                                        "streamId": sid,
+                                                        "layoutRev": rev,
+                                                        "packingMode": atlas.meta.mode.as_wire(),
+                                                        "atlasPolicyOverride": effective_override.as_wire(),
+                                                        "primaryTargetIds": primary_target_ids,
+                                                        "secondaryFpsDivisor": atlas.meta.secondary_fps_divisor,
+                                                        "atlasBounds": { "x": 0, "y": 0, "w": atlas.canvas.0, "h": atlas.canvas.1 },
+                                                        "tiledLayout": atlas.layout,
+                                                    }
+                                                }));
+                                            }
+                                            tracing::info!(
+                                                ?old_key,
+                                                primary_count = primary_target_ids.len(),
+                                                canvas_w = atlas.canvas.0,
+                                                canvas_h = atlas.canvas.1,
+                                                "promoted focused atlas primary pane set to native full resolution"
+                                            );
                                         }
+                                    } else if action == workspace_atlas::AtlasFocusPromotionAction::RebuildCaptureInReconcile {
                                         tracing::info!(
                                             ?old_key,
+                                            ?cap_dims,
+                                            target_canvas = ?atlas.canvas,
                                             primary_count = primary_target_ids.len(),
-                                            canvas_w = atlas.canvas.0,
-                                            canvas_h = atlas.canvas.1,
-                                            "promoted focused atlas primary pane set to native full resolution"
+                                            "deferring atlas primary promotion to reconcile due to canvas size change"
                                         );
                                     }
                                 }

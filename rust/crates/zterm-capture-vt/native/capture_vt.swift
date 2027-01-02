@@ -1102,6 +1102,8 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     private let errorCallbackLock = NSLock()
     private var errorCallbacksEnabled = true
     private var configurationUpdate: Task<Void, Never>?
+    private var atlasConfigLoopRunning = false
+    private var atlasConfigDirty = false
     private var geometrySyncTask: Task<Void, Never>?
     private var singleWindowBinding: WindowCaptureBinding?
 
@@ -1671,12 +1673,24 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         return cfg
     }
 
-    // Serialize quality and crop changes so an earlier app cannot win a rapid A-B-A switch.
-    private func enqueueConfigurationLocked() {
-        if !stopped && !tiles.isEmpty {
-            let firstWindowID = tiles.first?.windowID
-            let pendingUpdates: [(SCStream, UInt32, SCStreamConfiguration)] = zip(sources, tiles).sorted {
-                $0.1.windowID == atlasFocus && $1.1.windowID != atlasFocus
+    // Level-triggered coalesced reconfiguration loop so rapid focus/QoS updates
+    // never cancel an in-flight update or poison lastAppliedTileConfigs.
+    private func drainAtlasConfigurationLoop() async {
+        while true {
+            let pendingUpdates: [(SCStream, UInt32, SCStreamConfiguration, AppliedTileConfig)]
+            lock.lock()
+            if stopped || tiles.isEmpty || !atlasConfigDirty {
+                atlasConfigDirty = false
+                atlasConfigLoopRunning = false
+                lock.unlock()
+                return
+            }
+            atlasConfigDirty = false
+            pendingUpdates = zip(sources, tiles).sorted { lhs, rhs in
+                let lFocus = lhs.1.windowID == atlasFocus
+                let rFocus = rhs.1.windowID == atlasFocus
+                if lFocus != rFocus { return lFocus }
+                return (lhs.1.rect.width * lhs.1.rect.height) > (rhs.1.rect.width * rhs.1.rect.height)
             }.compactMap { (source, tile) in
                 let rate = min(fps, atlasQuality[tile.windowID]?.maximumFPS ?? fps)
                 let signature = AppliedTileConfig(
@@ -1688,32 +1702,76 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 if lastAppliedTileConfigs[tile.windowID] == signature {
                     return nil
                 }
-                lastAppliedTileConfigs[tile.windowID] = signature
                 let cfg = tileConfig(tile, binding: tileBindings[tile.windowID])
-                return (source, tile.windowID, cfg)
+                return (source, tile.windowID, cfg, signature)
             }
-            guard !pendingUpdates.isEmpty else { return }
-            let previous = configurationUpdate
-            previous?.cancel()
-            configurationUpdate = Task { [weak self] in
-                await previous?.value
-                guard !Task.isCancelled else { return }
-                await withTaskGroup(of: Void.self) { group in
-                    for (source, windowID, cfg) in pendingUpdates {
-                        group.addTask { [weak self] in
-                            guard !Task.isCancelled else { return }
-                            do {
-                                try await source.updateConfiguration(cfg)
-                            } catch {
-                                guard let self else { return }
-                                self.lock.lock()
-                                self.lastAppliedTileConfigs.removeValue(forKey: windowID)
-                                self.lock.unlock()
-                                self.reportError("Atlas configuration: \(error.localizedDescription)")
-                            }
+            lock.unlock()
+            if pendingUpdates.isEmpty {
+                continue
+            }
+            let results: [(UInt32, AppliedTileConfig, String?)] = await withTaskGroup(
+                of: (UInt32, AppliedTileConfig, String?).self
+            ) { group in
+                for (source, windowID, cfg, signature) in pendingUpdates {
+                    group.addTask {
+                        do {
+                            try await source.updateConfiguration(cfg)
+                            return (windowID, signature, nil)
+                        } catch {
+                            return (windowID, signature, "Atlas configuration: \(error.localizedDescription)")
                         }
                     }
                 }
+                var collected = [(UInt32, AppliedTileConfig, String?)]()
+                for await item in group {
+                    collected.append(item)
+                }
+                return collected
+            }
+            var errors = [String]()
+            var anyGrew = false
+            lock.lock()
+            if stopped {
+                atlasConfigDirty = false
+                atlasConfigLoopRunning = false
+                lock.unlock()
+                return
+            }
+            for (windowID, signature, errorMessage) in results {
+                if let errorMessage {
+                    lastAppliedTileConfigs.removeValue(forKey: windowID)
+                    errors.append(errorMessage)
+                } else {
+                    let prev = lastAppliedTileConfigs[windowID]
+                    if prev == nil || prev!.width < signature.width || prev!.height < signature.height {
+                        anyGrew = true
+                    }
+                    lastAppliedTileConfigs[windowID] = signature
+                }
+            }
+            if anyGrew {
+                forceNextKeyframe = true
+            }
+            lock.unlock()
+            if anyGrew {
+                sampleQueue.async { [weak self] in self?.renderAtlas() }
+            }
+            for err in errors {
+                reportError(err)
+            }
+        }
+    }
+
+    // Serialize quality and crop changes so an earlier app cannot win a rapid A-B-A switch.
+    private func enqueueConfigurationLocked() {
+        if !stopped && !tiles.isEmpty {
+            atlasConfigDirty = true
+            if atlasConfigLoopRunning {
+                return
+            }
+            atlasConfigLoopRunning = true
+            configurationUpdate = Task { [weak self] in
+                await self?.drainAtlasConfigurationLoop()
             }
             return
         }
@@ -2177,6 +2235,8 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         singleWindowBinding = nil
         geometrySyncTask?.cancel()
         geometrySyncTask = nil
+        atlasConfigDirty = false
+        atlasConfigLoopRunning = false
         configurationUpdate?.cancel()
         let scStream = stream
         stream = nil
@@ -2614,7 +2674,7 @@ public func zterm_vt_update_atlas_tiles(_ handle: UnsafeMutableRawPointer?,
                                         _ tileCount: UInt32) -> Bool {
     guard let handle = handle, let atlas = atlas else { return false }
     let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
-    guard Int(tileCount) == context.tiles.count, (2...8).contains(tileCount) else { return false }
+    guard Int(tileCount) == context.tiles.count, (2...9).contains(tileCount) else { return false }
     let canvasW = Int(context.width)
     let canvasH = Int(context.height)
     var updated = [AtlasTile]()

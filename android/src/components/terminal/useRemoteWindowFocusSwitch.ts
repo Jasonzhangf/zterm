@@ -1,4 +1,5 @@
 import { useCallback, useEffect, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import type { AtlasPolicyOverride } from '@zterm/shared';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { REMOTE_WINDOW_DUAL_STREAM_SWITCH_TIMEOUT_MS } from './remote-window-overlay-constants';
 import {
@@ -16,11 +17,15 @@ export interface UseRemoteWindowFocusSwitchOptions {
   dualStreamState: RemoteWindowDualStreamState;
   setDualStreamState: Dispatch<SetStateAction<RemoteWindowDualStreamState>>;
   setFocusedWindowId: Dispatch<SetStateAction<string | null>>;
+  atlasPrimaryTargetIds?: readonly string[];
+  atlasPolicyOverride?: AtlasPolicyOverride;
   updateFocus?: (
     sessionId: string,
     streamId: string,
     target: RemoteWindowStreamTargetManifest,
     revision?: number,
+    confirmWorkspaceFocus?: boolean,
+    atlasOptions?: { primaryTargetIds?: string[]; atlasPolicyOverride?: AtlasPolicyOverride },
   ) => void;
 }
 
@@ -31,6 +36,8 @@ export function useRemoteWindowFocusSwitch({
   dualStreamState,
   setDualStreamState,
   setFocusedWindowId,
+  atlasPrimaryTargetIds,
+  atlasPolicyOverride,
   updateFocus,
 }: UseRemoteWindowFocusSwitchOptions) {
   useEffect(() => {
@@ -55,7 +62,18 @@ const switchState = showRemoteWindowOverviewCrop(
     );
 setDualStreamState({ ...switchState, focusStreamId });
 if ((focusStreamId && options.target && updateFocus && activeSessionId)) {
-updateFocus(activeSessionId, focusStreamId, options.target, switchState.revision);
+const hasAtlasOpts = Boolean(atlasPrimaryTargetIds?.length || atlasPolicyOverride);
+if (hasAtlasOpts) {
+  const mergedPrimaryTargetIds = atlasPrimaryTargetIds?.length
+    ? Array.from(new Set([...atlasPrimaryTargetIds, options.targetId]))
+    : undefined;
+  updateFocus(activeSessionId, focusStreamId, options.target, switchState.revision, undefined, {
+    ...(mergedPrimaryTargetIds?.length ? { primaryTargetIds: mergedPrimaryTargetIds } : {}),
+    ...(atlasPolicyOverride ? { atlasPolicyOverride } : {}),
+  });
+} else {
+  updateFocus(activeSessionId, focusStreamId, options.target, switchState.revision);
+}
 return;
 }
 setDualStreamState((current) => failRemoteWindowDualStreamSwitch(
@@ -73,6 +91,8 @@ return undefined;
     activeFocusStreamIdRef,
     activeSessionId,
     activeStreamIdRef,
+    atlasPolicyOverride,
+    atlasPrimaryTargetIds,
     dualStreamState,
     setDualStreamState,
     setFocusedWindowId,

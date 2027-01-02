@@ -2676,130 +2676,153 @@ pub(crate) async fn reconcile_atlas_packing_mode(
             g.atlas_bandwidth_config().atlas_bandwidth_strategy
         });
     let atlas_spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(atlas_strategy);
-    let snapshot = collect_encoder_demand_snapshot(state, encoder_key).await;
-    if !snapshot.has_any {
-        return;
-    }
-    let meta = state.atlas_metas.lock().await.get(&encoder_key).cloned();
-    let Some(meta) = meta else {
-        return;
-    };
-    let sub_tuples = collect_atlas_subscriber_tuples(state, encoder_key).await;
-    let agg = crate::workspace_atlas::aggregate_atlas_subscribers(&sub_tuples, &meta.members);
-    let desired_mode = crate::workspace_atlas::resolve_atlas_packing_mode_for_policy(
-        agg.effective_override,
-        agg.effective_route_class,
-        agg.union_primaries.len(),
-    );
-    let desired_fps_divisor = pipeline_runtime::operators::mux::mux2(
-        desired_mode == crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter,
-        atlas_spec
-            .secondary_fps_divisor
-            .max(crate::workspace_atlas::DEFAULT_SECONDARY_FPS_DIVISOR),
-        1,
-    );
-    let desired_primaries = pipeline_runtime::operators::mux::mux2_lazy(
-        desired_mode == crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter
-            && !agg.union_primaries.is_empty(),
-        (),
-        |_| agg.union_primaries.clone(),
-        |_| {
-            pipeline_runtime::operators::mux::mux2_lazy(
-                meta.primaries.is_empty(),
-                (),
-                |_| vec![meta.primary],
-                |_| meta.primaries.clone(),
-            )
-        },
-    );
-    let unchanged = meta.mode == desired_mode
-        && meta.secondary_fps_divisor == desired_fps_divisor
-        && (desired_mode != crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter
-            || meta.primaries == desired_primaries);
-    if unchanged {
-        let mut metas = state.atlas_metas.lock().await;
-        let _ = metas
-            .get_mut(&encoder_key)
-            .map(|m| m.policy_override = agg.effective_override);
-        return;
-    }
-    let is_lan_direct = snapshot.is_lan_direct;
-    let audio_enabled = snapshot.audio_enabled;
-    let fallback_demand = snapshot.fallback_demand();
-    let Some(atlas) = crate::workspace_atlas::compute_atlas_tiles_for_primaries(
-        &meta.members,
-        &desired_primaries,
-        meta.cols,
-        meta.rows,
-        desired_mode,
-        desired_fps_divisor,
-    ) else {
-        return;
-    };
-    let applied_demand = state
-        .shared_encoder_applied
-        .lock()
-        .await
-        .get(&encoder_key)
-        .copied()
-        .unwrap_or(fallback_demand);
-    let capture_cfg = shared_atlas_capture_config(state, encoder_key, atlas.canvas, applied_demand, audio_enabled, is_lan_direct);
-    let arc_new = match open_capture_session(capture_cfg, atlas.canvas, &atlas.tiles, 8000).await {
-        Ok(cap) => cap,
-        Err(err) => {
-            tracing::warn!(?encoder_key, ?desired_mode, %err, "failed to start replacement capture for atlas packing mode change");
+    for _attempt in 0..3 {
+        let snapshot = collect_encoder_demand_snapshot(state, encoder_key).await;
+        if !snapshot.has_any {
             return;
         }
-    };
-    apply_atlas_strategy_from_state(state, &arc_new);
-    let recheck_tuples = collect_atlas_subscriber_tuples(state, encoder_key).await;
-    let recheck_agg =
-        crate::workspace_atlas::aggregate_atlas_subscribers(&recheck_tuples, &meta.members);
-    let recheck_mode = crate::workspace_atlas::resolve_atlas_packing_mode_for_policy(
-        recheck_agg.effective_override,
-        recheck_agg.effective_route_class,
-        recheck_agg.union_primaries.len(),
-    );
-    let still_desired = recheck_agg.has_any && recheck_mode == desired_mode;
-    if !still_desired {
-        crate::encoder_pool::drop_captures_blocking(vec![arc_new]).await;
-        return;
+        let meta = state.atlas_metas.lock().await.get(&encoder_key).cloned();
+        let Some(meta) = meta else {
+            return;
+        };
+        let sub_tuples = collect_atlas_subscriber_tuples(state, encoder_key).await;
+        let agg = crate::workspace_atlas::aggregate_atlas_subscribers(&sub_tuples, &meta.members);
+        let desired_mode = crate::workspace_atlas::resolve_atlas_packing_mode_for_policy(
+            agg.effective_override,
+            agg.effective_route_class,
+            agg.union_primaries.len(),
+        );
+        let desired_fps_divisor = pipeline_runtime::operators::mux::mux2(
+            desired_mode == crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter,
+            atlas_spec
+                .secondary_fps_divisor
+                .max(crate::workspace_atlas::DEFAULT_SECONDARY_FPS_DIVISOR),
+            1,
+        );
+        let desired_primaries = pipeline_runtime::operators::mux::mux2_lazy(
+            desired_mode == crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter
+                && !agg.union_primaries.is_empty(),
+            (),
+            |_| agg.union_primaries.clone(),
+            |_| {
+                pipeline_runtime::operators::mux::mux2_lazy(
+                    meta.primaries.is_empty(),
+                    (),
+                    |_| vec![meta.primary],
+                    |_| meta.primaries.clone(),
+                )
+            },
+        );
+        let Some(atlas) = crate::workspace_atlas::compute_atlas_tiles_for_primaries(
+            &meta.members,
+            &desired_primaries,
+            meta.cols,
+            meta.rows,
+            desired_mode,
+            desired_fps_divisor,
+        ) else {
+            return;
+        };
+        let current_cap_dims = state
+            .shared_encoders
+            .lock()
+            .await
+            .get(&encoder_key)
+            .map(|c| c.dimensions());
+        let unchanged = meta.mode == desired_mode
+            && meta.secondary_fps_divisor == desired_fps_divisor
+            && (desired_mode != crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter
+                || meta.primaries == desired_primaries)
+            && current_cap_dims == Some(atlas.canvas);
+        if unchanged {
+            let mut metas = state.atlas_metas.lock().await;
+            let _ = metas
+                .get_mut(&encoder_key)
+                .map(|m| m.policy_override = agg.effective_override);
+            return;
+        }
+        let is_lan_direct = snapshot.is_lan_direct;
+        let audio_enabled = snapshot.audio_enabled;
+        let fallback_demand = snapshot.fallback_demand();
+        let applied_demand = state
+            .shared_encoder_applied
+            .lock()
+            .await
+            .get(&encoder_key)
+            .copied()
+            .unwrap_or(fallback_demand);
+        let capture_cfg = shared_atlas_capture_config(state, encoder_key, atlas.canvas, applied_demand, audio_enabled, is_lan_direct);
+        let arc_new = match open_capture_session(capture_cfg, atlas.canvas, &atlas.tiles, 8000).await {
+            Ok(cap) => cap,
+            Err(err) => {
+                tracing::warn!(?encoder_key, ?desired_mode, %err, "failed to start replacement capture for atlas packing mode change");
+                return;
+            }
+        };
+        apply_atlas_strategy_from_state(state, &arc_new);
+        let recheck_tuples = collect_atlas_subscriber_tuples(state, encoder_key).await;
+        let recheck_agg =
+            crate::workspace_atlas::aggregate_atlas_subscribers(&recheck_tuples, &meta.members);
+        let recheck_mode = crate::workspace_atlas::resolve_atlas_packing_mode_for_policy(
+            recheck_agg.effective_override,
+            recheck_agg.effective_route_class,
+            recheck_agg.union_primaries.len(),
+        );
+        let recheck_primaries = pipeline_runtime::operators::mux::mux2_lazy(
+            recheck_mode == crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter
+                && !recheck_agg.union_primaries.is_empty(),
+            (),
+            |_| recheck_agg.union_primaries.clone(),
+            |_| desired_primaries.clone(),
+        );
+        let still_desired = recheck_agg.has_any
+            && recheck_mode == desired_mode
+            && (desired_mode != crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter
+                || recheck_primaries == desired_primaries);
+        if !still_desired {
+            crate::encoder_pool::drop_captures_blocking(vec![arc_new]).await;
+            if recheck_agg.has_any {
+                continue;
+            }
+            return;
+        }
+        let next_primary = desired_primaries.first().copied().unwrap_or(meta.primary);
+        let next_primaries_for_meta = desired_primaries.clone();
+        let subs = replace_shared_capture(state, encoder_key, &arc_new, &atlas, |meta| {
+            meta.mode = desired_mode;
+            meta.primary = next_primary;
+            meta.primaries = next_primaries_for_meta;
+            meta.secondary_fps_divisor = desired_fps_divisor;
+            meta.policy_override = recheck_agg.effective_override;
+        })
+        .await;
+        let cached_windows = state.targets_cache.lock().ok().and_then(|guard| {
+            guard
+                .as_ref()
+                .and_then(|(_, val)| val.get("windows").and_then(Value::as_array).cloned())
+        });
+        broadcast_atlas_layout(
+            state,
+            encoder_key,
+            &atlas,
+            &subs,
+            cached_windows.as_deref(),
+            suppress_layout_broadcast_stream_id,
+            &recheck_agg.union_primary_target_ids,
+            recheck_agg.effective_override,
+        );
+        tracing::info!(
+            ?encoder_key,
+            ?desired_mode,
+            primary_count = desired_primaries.len(),
+            secondary_fps_divisor = desired_fps_divisor,
+            canvas_w = atlas.canvas.0,
+            canvas_h = atlas.canvas.1,
+            subscribers = subs.len(),
+            "switched shared atlas packing mode in-place"
+        );
+        break;
     }
-    let next_primary = desired_primaries.first().copied().unwrap_or(meta.primary);
-    let next_primaries_for_meta = desired_primaries.clone();
-    let subs = replace_shared_capture(state, encoder_key, &arc_new, &atlas, |meta| {
-        meta.mode = desired_mode;
-        meta.primary = next_primary;
-        meta.primaries = next_primaries_for_meta;
-        meta.secondary_fps_divisor = desired_fps_divisor;
-        meta.policy_override = recheck_agg.effective_override;
-    })
-    .await;
-    let cached_windows = state.targets_cache.lock().ok().and_then(|guard| {
-        guard
-            .as_ref()
-            .and_then(|(_, val)| val.get("windows").and_then(Value::as_array).cloned())
-    });
-    broadcast_atlas_layout(
-        state,
-        encoder_key,
-        &atlas,
-        &subs,
-        cached_windows.as_deref(),
-        suppress_layout_broadcast_stream_id,
-        &recheck_agg.union_primary_target_ids,
-        recheck_agg.effective_override,
-    );
-    tracing::info!(
-        ?encoder_key,
-        ?desired_mode,
-        primary_count = desired_primaries.len(),
-        secondary_fps_divisor = desired_fps_divisor,
-        canvas_w = atlas.canvas.0,
-        canvas_h = atlas.canvas.1,
-        subscribers = subs.len(),
-        "switched shared atlas packing mode in-place"
-    );
 }
 
 /// Recomputes atlas tile dimensions and re-crops clients after host window bounds change
@@ -5437,6 +5460,7 @@ pub(crate) async fn handle_start_v2(
     if requested_virtual_size.is_some() {
         crate::virtual_display::reconcile_virtual_display_size(&state, linux_virtual_relaunch_ctx).await;
     }
+    let mut migrated_siblings_in_place = false;
     if decide_shared_group_mutation(
         workspace,
         !candidate,
@@ -5459,6 +5483,7 @@ pub(crate) async fn handle_start_v2(
                     .collect()
             };
             if !siblings.is_empty() {
+                migrated_siblings_in_place = true;
                 for (_, sib_webrtc, _) in &siblings {
                     let sib_slot = shared_capture.subscribe();
                     sib_webrtc
@@ -5536,7 +5561,7 @@ pub(crate) async fn handle_start_v2(
         }
     }
     reconcile_shared_encoder(encoder_key, state).await;
-    if workspace && !candidate && !overview && had_existing_capture {
+    if workspace && !candidate && !overview && (had_existing_capture || migrated_siblings_in_place) {
         reconcile_atlas_packing_mode(encoder_key, state, Some(&req.stream_id)).await;
         if let Some(active) = state.active_streams.lock().await.get(&req.stream_id) {
             let (synced_w, synced_h, synced_layout) = sync_offer_atlas_from_active(
