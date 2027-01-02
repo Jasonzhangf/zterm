@@ -177,9 +177,9 @@ describe('MediaDecoderPool', () => {
     expect(hub.hasSource(sourceKey)).toBe(true);
 
     lease.release();
-    expect(pool.detachStream('stream-float')).toBe(true);
     expect(pool.getVideoElement('stream-float')).toBeNull();
     expect(hub.hasSource(sourceKey)).toBe(false);
+    expect(pool.detachStream('stream-float')).toBe(false);
 
     pool.attachMediaStream('stream-force', makeFakeStream(), {
       hostKey: 'host-a',

@@ -72,6 +72,7 @@
     "./terminal/control-contract": "./src/terminal/control-contract.ts",
     "./terminal/node-contract": "./src/terminal/node-contract.ts",
     "./terminal/debug-contract": "./src/terminal/debug-contract.ts",
+    "./diagnostics/client-failure-telemetry": "./src/diagnostics/client-failure-telemetry.ts",
     "./ui/minimal-icons": "./src/ui/minimal-icons.ts",
     "./fsm/table-engine": {
       "types": "./dist/fsm/table-engine.d.ts",

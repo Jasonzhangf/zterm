@@ -211,58 +211,149 @@ where
     })
 }
 
-pub(crate) async fn post_json_with_dns_fallback(
+fn build_json_request(
+    client: &reqwest::Client,
+    method: reqwest::Method,
     url: &str,
-    payload: &serde_json::Value,
+    bearer_token: Option<&str>,
+    payload: Option<&serde_json::Value>,
+) -> reqwest::RequestBuilder {
+    let req = client.request(method, url);
+    let req = match bearer_token.filter(|t| !t.trim().is_empty()) {
+        Some(token) => req.bearer_auth(token.trim()),
+        None => req,
+    };
+    match payload {
+        Some(body) => req.json(body),
+        None => req,
+    }
+}
+
+async fn send_json_with_dns_fallback(
+    method: reqwest::Method,
+    url: &str,
+    bearer_token: Option<&str>,
+    payload: Option<&serde_json::Value>,
     timeout: Duration,
     cache_path: &Path,
+    label: &str,
 ) -> Result<reqwest::Response> {
     let host_port = extract_url_host_port(url);
     let dns_failed = resolve_dns_failed(cache_path, host_port.as_ref()).await;
 
     let primary_client = reqwest::Client::builder().timeout(timeout).build()?;
-    let primary_result = primary_client.post(url).json(payload).send().await;
+    let primary_result = build_json_request(&primary_client, method.clone(), url, bearer_token, payload)
+        .send()
+        .await;
     let should_try_cache = primary_result
         .as_ref()
         .err()
         .is_some_and(|err| dns_failed || err.is_connect());
 
-    let primary_outcome = primary_result.with_context(|| format!("relay login request failed: {url}"));
+    let primary_outcome = primary_result.with_context(|| format!("{label} request failed: {url}"));
     let fallback_addrs = host_port
         .as_ref()
         .filter(|(host, _)| should_try_cache && !is_ip_literal(host))
         .map(|(host, port)| (host.clone(), load_cached_addrs(cache_path, host, *port)))
         .filter(|(_, addrs)| !addrs.is_empty());
 
+    let bearer_owned = bearer_token.map(ToString::to_string);
+    let payload_owned = payload.cloned();
+    let label_owned = label.to_string();
     pipeline_runtime::operators::mux::mux2_lazy(
         fallback_addrs.is_some(),
         (primary_outcome, fallback_addrs),
         |(err_res, pair)| {
             let (host, addrs) = pair.expect("checked is_some");
             let url_owned = url.to_string();
-            let payload_owned = payload.clone();
+            let method_owned = method.clone();
+            let bearer_owned = bearer_owned.clone();
+            let payload_owned = payload_owned.clone();
+            let label_owned = label_owned.clone();
             let primary_err = err_res.err().expect("checked is_err");
             Either::Left(try_cached_addrs(addrs, primary_err, move |cached_addr| {
                 let host = host.clone();
                 let url_owned = url_owned.clone();
+                let method_owned = method_owned.clone();
+                let bearer_owned = bearer_owned.clone();
                 let payload_owned = payload_owned.clone();
+                let label_owned = label_owned.clone();
                 async move {
                     let client = reqwest::Client::builder()
                         .timeout(timeout)
                         .resolve(&host, cached_addr)
                         .build()?;
-                    client
-                        .post(&url_owned)
-                        .json(&payload_owned)
-                        .send()
-                        .await
-                        .with_context(|| {
-                            format!("relay login cached-DNS fallback failed ({cached_addr}): {url_owned}")
-                        })
+                    build_json_request(
+                        &client,
+                        method_owned,
+                        &url_owned,
+                        bearer_owned.as_deref(),
+                        payload_owned.as_ref(),
+                    )
+                    .send()
+                    .await
+                    .with_context(|| {
+                        format!("{label_owned} cached-DNS fallback failed ({cached_addr}): {url_owned}")
+                    })
                 }
             }))
         },
         |(res, _)| Either::Right(ready(res)),
+    )
+    .await
+}
+
+pub(crate) async fn post_json_with_dns_fallback(
+    url: &str,
+    payload: &serde_json::Value,
+    timeout: Duration,
+    cache_path: &Path,
+) -> Result<reqwest::Response> {
+    send_json_with_dns_fallback(
+        reqwest::Method::POST,
+        url,
+        None,
+        Some(payload),
+        timeout,
+        cache_path,
+        "relay login",
+    )
+    .await
+}
+
+pub(crate) async fn get_json_with_bearer_dns_fallback(
+    url: &str,
+    bearer_token: &str,
+    timeout: Duration,
+    cache_path: &Path,
+) -> Result<reqwest::Response> {
+    send_json_with_dns_fallback(
+        reqwest::Method::GET,
+        url,
+        Some(bearer_token),
+        None,
+        timeout,
+        cache_path,
+        "relay telemetry pull",
+    )
+    .await
+}
+
+pub(crate) async fn post_json_with_bearer_dns_fallback(
+    url: &str,
+    bearer_token: &str,
+    payload: &serde_json::Value,
+    timeout: Duration,
+    cache_path: &Path,
+) -> Result<reqwest::Response> {
+    send_json_with_dns_fallback(
+        reqwest::Method::POST,
+        url,
+        Some(bearer_token),
+        Some(payload),
+        timeout,
+        cache_path,
+        "relay telemetry ack",
     )
     .await
 }

@@ -58,6 +58,7 @@ const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
 if ((lastDrawAt > 0 && now - lastDrawAt < 200)) return undefined;
 const canvas = canvasMap.get(targetRef);
 if ((!canvas)) return undefined;
+if ((canvas.dataset.hubPreviewConsumer === 'true')) return undefined;
 ensureObserved(canvas);
 let cachedSize = sizeCache.get(canvas);
 if ((!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0)) {

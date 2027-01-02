@@ -24,6 +24,7 @@ import {
   reorderQuadPaneIds,
   resolveEffectiveAtlasMode,
   resolveHostStreamGroupSummary,
+  resolvePanelActiveTab,
   resolveQuadPaneDisplayRole,
   type AtlasPolicyOverride,
   type AtlasRouteKind,
@@ -98,7 +99,7 @@ export function toggleSlotMergeIsolation(
 }
 
 function describePane(pane: AndroidWorkspacePane, hostName: Props['hostName']) {
-  const tab = pane.tabs.find(item => item.id === pane.activeTabId);
+  const tab = resolvePanelActiveTab(pane, { fallbackToFirst: false });
   const item = tab?.content;
   const ref = item?.connectionRef;
   const host = ref && (hostName?.(ref) || ref);
@@ -292,7 +293,7 @@ export function WorkspaceLayoutEditor({
   const { desiredColumns, effectiveMainIds } = resolveEditorMainState(layout, occupiedPaneIds);
   const atlasPolicyOverride = normalizeAtlasPolicyOverride(layout.atlasPolicyOverride ?? DEFAULT_ATLAS_POLICY_OVERRIDE);
   const slots: EditorSlotEntry[] = layout.panes.map((pane, index) => {
-    const activeTab = pane.tabs.find((item) => item.id === pane.activeTabId);
+    const activeTab = resolvePanelActiveTab(pane, { fallbackToFirst: false });
     const content = activeTab?.content;
     const isStream = Boolean(content && (content.kind === 'stream' || content.kind === 'host-browser'));
     const isSolo = Boolean(content && content.kind !== 'tui' && content.streamIsolation === 'solo');

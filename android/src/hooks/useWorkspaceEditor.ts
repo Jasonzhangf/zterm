@@ -2,7 +2,7 @@ import { CANDIDATE_GROUP_POLICY, FLOW, PICKER_BACK_POLICY, TERMINAL_TARGET, COMM
 // @policy-pep
 import { decideWorkspaceExact, decideWorkspaceRange } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { generateWorkspaceId } from '@zterm/shared';
+import { generateWorkspaceId, resolvePanelContent } from '@zterm/shared';
 import type { AndroidWorkspaceState, Host, WorkspaceBookPage, WorkspaceContent, WorkspaceEditorMode } from '../lib/types';
 export type { WorkspaceEditorMode };
 import { MAX_QUAD_PANES, MIN_QUAD_PANES, reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
@@ -78,7 +78,7 @@ function boundPane(layout: AndroidWorkspaceState, selected: WorkspaceContent, av
 if ((selected.kind === 'tui')) return { layout, existing: undefined };
 {
   const candidates = layout.panes.flatMap(pane => {
-      const saved = pane.tabs.find(tab => tab.id === pane.activeTabId)?.content;
+      const saved = resolvePanelContent(pane, { fallbackToFirst: false });
       return saved && saved.kind !== 'tui' && saved.connectionRef === selected.connectionRef ? [{ pane, saved }] : [];
     });
   const sameWindow = (saved: StreamContent, live: StreamContent) => saved.connectionRef === live.connectionRef

@@ -1004,6 +1004,7 @@ impl WebRtcStreamSession {
             let hb_tracker_for_rtcp = Arc::clone(&heartbeat_tracker);
             tokio::spawn(async move {
                 let mut last_pli = Instant::now() - Duration::from_secs(10);
+                let mut last_severe_idr: Option<Instant> = None;
                 let mut consecutive_plis: u32 = 0;
                 let mut sent_at_last_pli: u64 = 0;
                 let mut scenario_state = zterm_network::ScenarioFsmState::Idle;
@@ -1184,6 +1185,37 @@ impl WebRtcStreamSession {
                                 reason,
                                 "VideoQoS adjusted VBR bitrate, FPS, and sampling scale"
                             );
+                            if reason == "severe-loss-cut"
+                                && last_severe_idr.is_none_or(|t| t.elapsed() >= Duration::from_secs(2))
+                            {
+                                match zterm_network::resolve_severe_loss_recovery_idr_action(
+                                    path_class,
+                                    loss_pct_now,
+                                ) {
+                                    zterm_network::SevereLossRecoveryIdrAction::ForceNormalKeyframe => {
+                                        cap_for_rtcp.force_keyframe();
+                                        last_severe_idr = Some(Instant::now());
+                                        tracing::info!(
+                                            path_class = sc_dbg.path_class,
+                                            loss_pct = loss_pct_now,
+                                            bitrate_kbps = next_bps / 1000,
+                                            "VideoQoS forced normal recovery IDR after severe-loss-cut"
+                                        );
+                                    }
+                                    zterm_network::SevereLossRecoveryIdrAction::ForceCompactRecoveryKeyframe { cap_bps } => {
+                                        let recovery_bps = next_bps.min(cap_bps).max(600_000);
+                                        cap_for_rtcp.force_recovery_keyframe(recovery_bps);
+                                        last_severe_idr = Some(Instant::now());
+                                        tracing::info!(
+                                            path_class = sc_dbg.path_class,
+                                            loss_pct = loss_pct_now,
+                                            recovery_kbps = recovery_bps / 1000,
+                                            "VideoQoS forced compact recovery IDR after severe-loss-cut"
+                                        );
+                                    }
+                                    zterm_network::SevereLossRecoveryIdrAction::None => {}
+                                }
+                            }
                         }
                     }
 

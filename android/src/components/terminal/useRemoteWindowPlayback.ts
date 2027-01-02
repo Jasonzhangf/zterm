@@ -13,6 +13,7 @@ import {
   markForegroundResumeMediaState,
   markForegroundResumeWebRtcStart,
 } from '../../lib/foreground-resume-telemetry';
+import { recordClientFailureTelemetry } from '../../lib/client-failure-telemetry';
 
 export type PlaybackRearmScheduleAction = 'skip' | 'schedule';
 
@@ -503,7 +504,7 @@ if ((!overviewVideo || !overviewMediaStream)) return undefined;
     onProjectionError,
   ]);
 
-  const rearmBoundPlayback = useCallback(() => {
+  const rearmBoundPlayback = useCallback((forceReattach = false) => {
 const binding = playbackBindingRef.current;
 if ((!binding)) {
   publishDebugSnapshot('rearm-missing-binding');
@@ -514,6 +515,9 @@ if ((!binding)) {
   cancelOverviewFrameCallback();
   const epoch = ++playbackEpochRef.current;
   playbackBindingRef.current = { ...binding, epoch };
+  if ((forceReattach && videoElementRef.current && videoElementRef.current.srcObject === binding.stream)) {
+    videoElementRef.current.srcObject = null;
+  }
   requestPlayback(binding.stream, epoch, binding.track);
   requestOverviewPlayback();
 }
@@ -523,6 +527,7 @@ if ((!binding)) {
     publishDebugSnapshot,
     requestOverviewPlayback,
     requestPlayback,
+    videoElementRef,
   ]);
 
   const restoreRetainedPlayback = useCallback((visible: boolean) => {
@@ -626,6 +631,7 @@ if ((!video)) return undefined;
     };
     const onVisibilityChange = () => (document.visibilityState === 'hidden') ? (() => {
             wasVisible = false;
+            lastRearmAtRef.current = 0;
             if ((resumeRearmTimerRef.current !== null)) { window.clearTimeout(resumeRearmTimerRef.current); }
             resumeRearmTimerRef.current = null;
             if ((immediateHealthTimerRef.current !== null)) { window.clearTimeout(immediateHealthTimerRef.current); }
@@ -841,6 +847,19 @@ if ((!waitingOrStreaming || !receiverMediaStream)) return undefined;
                         && !decoded
                         && !sent,
                       );
+          const bytesAdvanced = Boolean(
+                        sameIdentity
+                        && sample.bytesReceived !== null
+                        && previous?.bytesReceived !== null
+                        && sample.bytesReceived - previous.bytesReceived >= 1024,
+                      );
+          const decodeStalled = Boolean(
+                        sameIdentity
+                        && sample.framesDecoded !== undefined
+                        && previous?.framesDecoded !== undefined
+                        && sample.framesDecoded === previous.framesDecoded,
+                      );
+          const receiveWithoutDecode = bytesAdvanced && decodeStalled;
           const surfaceEvicted = Boolean(
                         health.resumed
                         && playbackStatsRef.current.decodedFirstFrameAt !== null
@@ -852,10 +871,13 @@ if ((!waitingOrStreaming || !receiverMediaStream)) return undefined;
                         : unchanged && advanced ? 'rtcp-progress'
                         : unchanged && sent ? 'sent-without-receive'
                         : peerUnresponsive ? 'peer-unresponsive'
+                        : receiveWithoutDecode
+                          ? (health.resumed ? 'resumed-receive-without-decode' : 'receive-without-decode')
                         : currentSample && track?.muted && health.resumed && sameIdentity && unchanged && sample.bytesReceived !== null
                           ? 'resumed-muted-without-progress'
                         : currentSample && track?.muted && (!sameIdentity || unchanged || sample.bytesReceived === null)
-                          ? 'muted-without-progress' : 'unknown-or-quiet';
+                          ? 'muted-without-progress'
+                          : 'unknown-or-quiet';
           const plan = decideWorkspaceExact(FOREGROUND_MEDIA_HEALTH_ROWS, { fact: input });
           const action = plan.op;
           health.previousActivity = sample;
@@ -865,11 +887,16 @@ if ((!waitingOrStreaming || !receiverMediaStream)) return undefined;
           health.fault = action;
                     if ((plan.probe !== null && health.stalled >= plan.probe)) {
                     if ((!health.keyframeRequested && sample?.requestKeyframe)) health.keyframeRequested = sample.requestKeyframe() !== false;
-          if ((plan.rearm && health.stalled === plan.probe)) { rearmBoundPlayback(); }
+          if ((plan.rearm && health.stalled === plan.probe)) { rearmBoundPlayback(true); }
           }
                     if ((plan.restart !== null && health.stalled >= plan.restart)) {
           resumeHealth.current = null;
           markForegroundResumeWebRtcStart(input);
+          recordClientFailureTelemetry({
+            trigger: 'stream-stall',
+            reason: input,
+            extra: { action, stalled: health.stalled, resumed: health.resumed },
+          });
           onProjectionError?.(
             action === 'present' || action === 'resumed-present'
               ? 'remote window video presentation stalled while decoding'
@@ -883,12 +910,22 @@ if ((!waitingOrStreaming || !receiverMediaStream)) return undefined;
                   ? (health.resumed
                       ? 'remote window video peer unresponsive after foreground resume'
                       : 'remote window video peer unresponsive')
+                  : action === 'decode-stall' || action === 'resumed-decode-stall'
+                    ? (health.resumed
+                        ? 'remote window video decode stalled after foreground resume'
+                        : 'remote window video decode stalled while receiving data')
                   : action === 'resumed-muted'
                     ? 'remote window video track remained muted after foreground resume'
                   : health.resumed
                     ? 'remote window video receive stopped after foreground resume'
                     : 'remote window video receive stalled while sender advanced',
           );
+          } else if (health.resumed && resumeHealth.current === health) {
+            if (immediateHealthTimerRef.current !== null) window.clearTimeout(immediateHealthTimerRef.current);
+            immediateHealthTimerRef.current = window.setTimeout(() => {
+              immediateHealthTimerRef.current = null;
+              sampleMediaHealthRef.current?.();
+            }, 400);
           }
           })()).catch((error) => {
                                             if ((resumeHealth.current === health)) {
@@ -909,6 +946,10 @@ if ((!waitingOrStreaming || !receiverMediaStream)) return undefined;
   const timer = window.setInterval(runHealthSample, 1000);
   return () => {
                 if ((sampleMediaHealthRef.current === runHealthSample)) sampleMediaHealthRef.current = null;
+        if (immediateHealthTimerRef.current !== null) {
+          window.clearTimeout(immediateHealthTimerRef.current);
+          immediateHealthTimerRef.current = null;
+        }
         track?.removeEventListener?.('ended', onEnded);
         window.clearInterval(timer);
       };

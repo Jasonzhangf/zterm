@@ -179,9 +179,10 @@ fn stream_member_flags(input: &Value) -> Vec<bool> {
             == Some(target_id)
     });
 
+    let max_members = crate::atlas_bandwidth_policy::MAX_ATLAS_GROUP_MEMBERS as i64;
     vec![
-        (kind == "stream" || kind == "host-browser") && count >= 2 && count <= 5,
-        slots.len() as i64 == count && slot_integer && slot >= 1 && slot <= 5 && slot_unique,
+        (kind == "stream" || kind == "host-browser") && count >= 2 && count <= max_members,
+        slots.len() as i64 == count && slot_integer && slot >= 1 && slot <= max_members && slot_unique,
         pixels_ok,
         target_created && video_kind == "app-window" && !jb(input, "targetIsDesktop") && composite == 0,
         target_created && identity_ok,

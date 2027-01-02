@@ -4,8 +4,10 @@ import {
   buildMediaSourceKey,
   createDecodedCanvasConsumer,
   createDecodedFrameSourceHub,
+  notifyDecodedSurfaceForegroundResume,
   DECODED_SOURCE_LEASE_POLICY_TABLE,
   decideDecodedSourceLeaseDisposition,
+  resolveConsumerBackingSize,
   resolveDecodedCropRect,
 } from './index';
 
@@ -335,5 +337,152 @@ describe('media-decode decoupled frame source hub', () => {
       }),
     ).toBe(true);
     expect(fillText).toHaveBeenCalledWith('hello zterm', 8, 8, expect.any(Number));
+  });
+
+  it('caps consumer backing resolution via fitToClientBox and maxPixelDimension while preserving aspect ratio', () => {
+    const hub = createDecodedFrameSourceHub();
+    const key = buildMediaSourceKey('host-cap', 'win-1');
+    const src = makeCanvas(2560, 1440).canvas;
+    const dst = makeCanvas(10, 10);
+    Object.defineProperty(dst.canvas, 'clientWidth', { configurable: true, value: 160 });
+    Object.defineProperty(dst.canvas, 'clientHeight', { configurable: true, value: 90 });
+
+    expect(resolveConsumerBackingSize(2560, 1440, dst.canvas, { fitToClientBox: true, maxPixelDimension: 480 })).toEqual({
+      width: 160,
+      height: 90,
+    });
+    expect(resolveConsumerBackingSize(2560, 1440, dst.canvas, { maxPixelDimension: 480 })).toEqual({
+      width: 480,
+      height: 270,
+    });
+
+    const unpublish = hub.publishSource(key, {
+      streamId: 's-cap',
+      targetId: 'win-1',
+      getDrawable: () => src,
+    });
+    const consumer = createDecodedCanvasConsumer({
+      hub,
+      keyOrAlias: key,
+      consumerKind: 'preview',
+      getCanvas: () => dst.canvas,
+      eventDriven: true,
+      fitToClientBox: true,
+      maxPixelDimension: 480,
+    });
+    expect(dst.canvas.width).toBe(160);
+    expect(dst.canvas.height).toBe(90);
+    expect(dst.drawImage).toHaveBeenCalledWith(src, 0, 0, 2560, 1440, 0, 0, 160, 90);
+    consumer.dispose();
+    unpublish();
+  });
+
+  it('skips paints when document is hidden and repaints immediately when visible again', () => {
+    const hub = createDecodedFrameSourceHub();
+    const key = buildMediaSourceKey('host-vis', 'win-1');
+    const src = makeCanvas(640, 360).canvas;
+    const dst = makeCanvas(640, 360);
+    const listeners = new Map<string, Set<() => void>>();
+    let isHidden = true;
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    (globalThis as { document?: unknown }).document = {
+      get hidden() {
+        return isHidden;
+      },
+      addEventListener: (event: string, cb: () => void) => {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)!.add(cb);
+      },
+      removeEventListener: (event: string, cb: () => void) => {
+        listeners.get(event)?.delete(cb);
+      },
+    };
+    try {
+      const unpublish = hub.publishSource(key, {
+        streamId: 's-vis',
+        targetId: 'win-1',
+        getDrawable: () => src,
+      });
+      const consumer = createDecodedCanvasConsumer({
+        hub,
+        keyOrAlias: key,
+        consumerKind: 'preview',
+        getCanvas: () => dst.canvas,
+        eventDriven: true,
+      });
+      expect(dst.drawImage).not.toHaveBeenCalled();
+      hub.notifyFrame(key);
+      expect(dst.drawImage).not.toHaveBeenCalled();
+
+      isHidden = false;
+      listeners.get('visibilitychange')?.forEach((cb) => cb());
+      expect(dst.drawImage).toHaveBeenCalledTimes(1);
+
+      consumer.dispose();
+      expect(listeners.get('visibilitychange')?.size ?? 0).toBe(0);
+      unpublish();
+    } finally {
+      if (prevDoc === undefined) {
+        delete (globalThis as { document?: unknown }).document;
+      } else {
+        (globalThis as { document?: unknown }).document = prevDoc;
+      }
+    }
+  });
+
+  it('unblocks painting on native foreground resume when ArkWeb keeps document.hidden true and re-pauses on hide', () => {
+    const hub = createDecodedFrameSourceHub();
+    const key = buildMediaSourceKey('host-arkweb-vis', 'win-1');
+    const src = makeCanvas(640, 360).canvas;
+    const dst = makeCanvas(640, 360);
+    const listeners = new Map<string, Set<() => void>>();
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    (globalThis as { document?: unknown }).document = {
+      get hidden() {
+        return true;
+      },
+      addEventListener: (event: string, cb: () => void) => {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)!.add(cb);
+      },
+      removeEventListener: (event: string, cb: () => void) => {
+        listeners.get(event)?.delete(cb);
+      },
+    };
+    try {
+      const unpublish = hub.publishSource(key, {
+        streamId: 's-arkweb-vis',
+        targetId: 'win-1',
+        getDrawable: () => src,
+      });
+      const consumer = createDecodedCanvasConsumer({
+        hub,
+        keyOrAlias: key,
+        consumerKind: 'preview',
+        getCanvas: () => dst.canvas,
+        eventDriven: true,
+      });
+      expect(dst.drawImage).not.toHaveBeenCalled();
+
+      notifyDecodedSurfaceForegroundResume();
+      expect(dst.drawImage).toHaveBeenCalledTimes(1);
+
+      hub.notifyFrame(key);
+      expect(dst.drawImage).toHaveBeenCalledTimes(2);
+
+      // Re-hiding clears the native-resume unblock latch.
+      listeners.get('visibilitychange')?.forEach((cb) => cb());
+      hub.notifyFrame(key);
+      expect(dst.drawImage).toHaveBeenCalledTimes(2);
+
+      consumer.dispose();
+      unpublish();
+    } finally {
+      if (prevDoc === undefined) {
+        delete (globalThis as { document?: unknown }).document;
+      } else {
+        (globalThis as { document?: unknown }).document = prevDoc;
+      }
+    }
   });
 });

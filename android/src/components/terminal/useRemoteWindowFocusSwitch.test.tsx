@@ -79,4 +79,42 @@ describe('useRemoteWindowFocusSwitch owner', () => {
       },
     });
   });
+
+  it('forwards deduplicated primaryTargetIds and atlasPolicyOverride when atlas options are set', () => {
+    const updateFocus = vi.fn();
+    const activeStreamIdRef = { current: 'stream' };
+    const activeFocusStreamIdRef = { current: 'focus-stream' };
+    const secondTarget = {
+      streamTargetId: 'app-window:2:20',
+      videoTarget: { windowId: '20' },
+    } as RemoteWindowStreamTargetManifest;
+    const { result } = renderHook(() => {
+      const [dualStreamState, setDualStreamState] = useState(initialState);
+      const [, setFocusedWindowId] = useState<string | null>(null);
+      const switchFocus = useRemoteWindowFocusSwitch({
+        activeSessionId: 'session',
+        activeStreamIdRef,
+        activeFocusStreamIdRef,
+        dualStreamState,
+        setDualStreamState,
+        setFocusedWindowId,
+        atlasPrimaryTargetIds: ['app-window:1:10', 'app-window:1:10'],
+        atlasPolicyOverride: 'multi-primary-quarter',
+        updateFocus,
+      });
+      return { switchFocus };
+    });
+    act(() => result.current.switchFocus({ target: secondTarget, targetId: 'app-window:2:20', windowId: '20' }));
+    expect(updateFocus).toHaveBeenCalledWith(
+      'session',
+      'focus-stream',
+      secondTarget,
+      1,
+      undefined,
+      {
+        primaryTargetIds: ['app-window:1:10', 'app-window:2:20'],
+        atlasPolicyOverride: 'multi-primary-quarter',
+      },
+    );
+  });
 });

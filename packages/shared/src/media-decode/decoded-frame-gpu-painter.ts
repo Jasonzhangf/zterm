@@ -235,6 +235,9 @@ export function createDecodedGpuCanvasPainter(
   let lastViewportWidth = -1;
   let lastViewportHeight = -1;
 
+  const isGlLost = (): boolean =>
+    contextLost || (typeof gl.isContextLost === 'function' && gl.isContextLost());
+
   const handleContextLost = (event: Event) => {
     event.preventDefault();
     contextLost = true;
@@ -263,9 +266,27 @@ export function createDecodedGpuCanvasPainter(
 
   return {
     backend: pipeline ? resolved : 'none',
-    isContextLost: () => contextLost,
+    isContextLost: () => isGlLost(),
     draw(drawable, crop) {
-      if (disposed || contextLost || !pipeline || canvas.width <= 0 || canvas.height <= 0) {
+      if (disposed || canvas.width <= 0 || canvas.height <= 0) {
+        return false;
+      }
+      if (isGlLost()) {
+        if (!contextLost) {
+          contextLost = true;
+          pipeline = null;
+          lastViewportWidth = -1;
+          lastViewportHeight = -1;
+          resolveFocusCanvasBackend({
+            webgl2Available: Boolean(webgl2),
+            webgl1Available: Boolean(webgl1),
+            contextLost: true,
+          });
+          options.onContextLost?.();
+        }
+        return false;
+      }
+      if (!pipeline) {
         return false;
       }
       const { width, height } = readDrawablePixelSize(drawable);

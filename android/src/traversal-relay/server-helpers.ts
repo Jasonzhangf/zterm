@@ -12,7 +12,14 @@ interface SignalMessage {
 }
 
 interface RelayHostEnvelope {
-  type: 'relay-ready' | 'relay-signal' | 'relay-peer-close' | 'relay-error' | 'directory-update' | 'global-network-policy-update';
+  type:
+    | 'relay-ready'
+    | 'relay-signal'
+    | 'relay-peer-close'
+    | 'relay-error'
+    | 'directory-update'
+    | 'global-network-policy-update'
+    | 'client-telemetry-events';
   peerId?: string;
   message?: SignalMessage;
   reason?: string;
@@ -92,7 +99,23 @@ export function deviceKey(userId: string, deviceId: string) {
   return `${userId}:${deviceId}`;
 }
 
+const ALLOWED_CLIENT_PEER_LANES = new Set<string>(['rtc-direct', 'rtc-relay']);
+
+export type ClientPeerLane = 'rtc-direct' | 'rtc-relay' | '';
+
+export function normalizeClientPeerLane(lane?: string): ClientPeerLane {
+  const normalized = asString(lane).toLowerCase();
+  return ALLOWED_CLIENT_PEER_LANES.has(normalized) ? (normalized as 'rtc-direct' | 'rtc-relay') : '';
+}
+
 export function clientPeerLeaseKey(userId: string, hostId: string, deviceId: string) {
 const normalizedDeviceId = asString(deviceId);
 return (!normalizedDeviceId) ? (null) : (`${userId}:${hostId}:${normalizedDeviceId}`);
+}
+
+export function clientPeerLaneLeaseKey(userId: string, hostId: string, deviceId: string, lane?: string) {
+  const base = clientPeerLeaseKey(userId, hostId, deviceId);
+  if (!base) return null;
+  const normalizedLane = normalizeClientPeerLane(lane);
+  return normalizedLane ? `${base}:${normalizedLane}` : base;
 }

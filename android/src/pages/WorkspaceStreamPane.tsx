@@ -1,9 +1,11 @@
-import { MEMBER_CHECKS, HOST_DISPLAY, PREPARATION } from './WorkspaceStreamPane.tables.generated';
+import { MEMBER_CHECKS, HOST_DISPLAY, PREPARATION, CONTROL_RECOVER_POLICY, TARGETS_TIMEOUT_POLICY } from './WorkspaceStreamPane.tables.generated';
 // @policy-pep
 import { decideWorkspaceExact, decideWorkspaceStreamMember } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  buildMediaSourceKey,
   encoderBudgetConflictSignalChannel,
+  globalDecodedFrameSourceHub,
   globalRenderPortRegistry,
   isDesktopDisplayTarget,
   nativeImeInsetsChangeSignalChannel,
@@ -17,6 +19,7 @@ import type { RemoteWindowStreamTargetManifest, WorkspaceContent } from '../lib/
 import { resolveWorkspaceHostByConnectionRef } from '../lib/workspace-persistence';
 import { resolveCanonicalMachineGroupKey } from '../lib/workspace-composition';
 import { subscribeNativeForegroundResume, subscribeNativeNetworkChange } from '../lib/native-lifecycle-channel';
+import { recordClientFailureTelemetry } from '../lib/client-failure-telemetry';
 import type { TerminalPageProps } from './terminal-page-types';
 import { readHarmonyDeviceProfile, subscribeHarmonyDeviceProfile } from '../lib/harmony-continuation';
 import { hasDirectIpEndpoint } from '../lib/network-target';
@@ -198,7 +201,7 @@ export function WorkspaceStreamPane(props: Props) {
     canonicalHostKey,
     kinds.length,
     ids.map((id, index) => [id, kinds[index]]).sort(),
-    content.virtualDisplaySizeMode ?? 'adaptive',
+    ids.length === 1 ? (content.virtualDisplaySizeMode ?? 'adaptive') : 'atlas',
   ]);
   const containerKind = ids.length > 1 ? 'split-panel' : 'tab-panel';
   useEffect(() => {
@@ -314,9 +317,10 @@ setRegistrationExpired(false);
 const timer = window.setTimeout(() => setRegistrationExpired(true), 12000);
 return () => window.clearTimeout(timer);
 })(), [awaitingRegistration, pendingId]);
-const INITIAL_TARGETS_REQUEST_TIMEOUT_MS = 6_000;
-const INITIAL_TARGETS_MAX_AUTO_RECOVERIES = 3;
-const INITIAL_TARGETS_RETRY_DELAY_MS = 1_800;
+const initialTargetsPolicy = decideWorkspaceExact(TARGETS_TIMEOUT_POLICY, { scope: 'initial' });
+const INITIAL_TARGETS_REQUEST_TIMEOUT_MS = initialTargetsPolicy.timeoutMs;
+const INITIAL_TARGETS_MAX_AUTO_RECOVERIES = initialTargetsPolicy.maxAutoRecoveries;
+const INITIAL_TARGETS_RETRY_DELAY_MS = initialTargetsPolicy.retryDelayMs;
 useEffect(() => {
   initialTargetsRecoveryAttemptRef.current = 0;
 }, [launch, canonicalHostKey]);
@@ -351,6 +355,15 @@ setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
       if (!current || !mounted.current) return;
       const errMessage = cause instanceof Error ? cause.message : '无法读取主机窗口';
       const deterministicCatalogError = NON_TRANSPORT_CATALOG_ERROR_MARKERS.some((marker) => errMessage.includes(marker));
+      if (errMessage.includes('超时') || /timeout/i.test(errMessage)) {
+        recordClientFailureTelemetry({
+          trigger: 'connect-timeout',
+          targetHostId: host?.relayHostId || host?.daemonHostId,
+          targetHostName: host?.name,
+          reason: errMessage,
+          extra: { grouped },
+        });
+      }
       const canAutoRecover = !workspaceCandidate
         && Boolean(host)
         && Boolean(onPrepareStreamHost)
@@ -478,6 +491,29 @@ if ((!previews || !group)) return undefined;
       } };
 }
 }, [overlay.workspaceAtlasPreviews, group]);
+useEffect(() => {
+  if (!group) return undefined;
+  const hostKey = (host?.daemonHostId || content.connectionRef).trim();
+  if (!hostKey) return undefined;
+  const cleanups: Array<() => void> = [];
+  group.windows.forEach((win, i) => {
+    const saved = group.refs[i]?.trim();
+    const live = win.streamTargetId?.trim();
+    if (saved && live && saved !== live) {
+      cleanups.push(
+        globalDecodedFrameSourceHub.publishAlias(
+          buildMediaSourceKey(hostKey, saved),
+          buildMediaSourceKey(hostKey, live),
+        ),
+      );
+    }
+  });
+  return () => {
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+  };
+}, [content.connectionRef, group, host?.daemonHostId]);
 const intent = useMemo(() => launch && focused ? { ...launch, target: focused } : launch, [launch, focused]);
 const currentIntent = useRef(intent);
 useLayoutEffect(() => { currentIntent.current = intent; }, [intent]);
@@ -535,13 +571,12 @@ useEffect(() => {
       : prev)
   );
 }, [boundSession, fallbackConnectedControl, launch, workspaceCandidate]);
-const CONTROL_RECOVER_DELAYS_MS = [0, 1500, 3000, 5000] as const;
-const STUCK_CONNECTING_FORCE_RECOVER_MS = 8_000;
 const setupControlRecoverEffect = () => {
   const isConnecting = session?.state === 'connecting' || session?.state === 'reconnecting';
   const attempt = controlRecoverAttemptRef.current;
-  const delay = attempt < CONTROL_RECOVER_DELAYS_MS.length
-    ? (isConnecting ? STUCK_CONNECTING_FORCE_RECOVER_MS : CONTROL_RECOVER_DELAYS_MS[attempt]!)
+  const maxRecoverAttempts = CONTROL_RECOVER_POLICY.filter((row) => row.isConnecting === isConnecting).length;
+  const delay = attempt < maxRecoverAttempts
+    ? decideWorkspaceExact(CONTROL_RECOVER_POLICY, { isConnecting, attempt }).delayMs
     : null;
   clearControlRecoverTimer();
   delay !== null && (controlRecoverTimerRef.current = window.setTimeout(() => {
@@ -552,10 +587,10 @@ const setupControlRecoverEffect = () => {
   const onWake = () => {
     const latest = latestRecoveryRef.current;
     const latestConnecting = latest.session?.state === 'connecting' || latest.session?.state === 'reconnecting';
-    !latest.connectedId && (
+    !latest.connectedId && !latestConnecting && (
       controlRecoverAttemptRef.current = 0,
       clearControlRecoverTimer(),
-      triggerControlRecover(latestConnecting)
+      triggerControlRecover(false)
     );
   };
   window.addEventListener('online', onWake);
@@ -602,12 +637,23 @@ const applyEscalatedTargets = (sessionId: string, targets: RemoteWindowStreamTar
 const startEscalatedTargetRefresh = (sessionId: string): boolean => {
   escalatingRef.current = true;
   let timeoutId: number | null = null;
+  const escalatedTargetsPolicy = decideWorkspaceExact(TARGETS_TIMEOUT_POLICY, { scope: 'escalated' });
   const timeoutPromise = new Promise<never>((_resolve, reject) => {
-    timeoutId = window.setTimeout(() => reject(new Error('targets-timeout')), 4000);
+    timeoutId = window.setTimeout(() => reject(new Error('targets-timeout')), escalatedTargetsPolicy.timeoutMs);
   });
   void Promise.race([requestTargets!(sessionId), timeoutPromise])
     .then(({ targets }) => { mounted.current && applyEscalatedTargets(sessionId, targets); })
-    .catch(() => { mounted.current && triggerControlRecover(true); })
+    .catch((cause) => {
+      const reason = cause instanceof Error ? cause.message : 'targets-timeout';
+      recordClientFailureTelemetry({
+        trigger: 'connect-timeout',
+        targetHostId: host?.relayHostId || host?.daemonHostId,
+        targetHostName: host?.name,
+        reason,
+        extra: { grouped, escalated: true },
+      });
+      mounted.current && triggerControlRecover(true);
+    })
     .finally(() => {
       timeoutId !== null && (window.clearTimeout(timeoutId), timeoutId = null);
       escalatingRef.current = false;
@@ -786,4 +832,4 @@ if ((message || !intent || !renderRemoteWindow || !onRequestRemoteWindowStreamSt
 }
 }
 
-export { MEMBER_CHECKS, HOST_DISPLAY, PREPARATION };
+export { MEMBER_CHECKS, HOST_DISPLAY, PREPARATION, CONTROL_RECOVER_POLICY, TARGETS_TIMEOUT_POLICY };

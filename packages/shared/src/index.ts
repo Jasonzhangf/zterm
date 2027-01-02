@@ -83,6 +83,7 @@ export * from './react/use-permission-checklist';
 export * from './ui/PermissionChecklistModal';
 export * from './diagnostics/network-diagnostics';
 export * from './diagnostics/network-diagnostics-chips';
+export * from './diagnostics/client-failure-telemetry';
 export * from './connection/traversal/multi-path-prober';
 export * from './connection/traversal/traversal-socket-chips';
 export * from './connection/traversal/socket-backends-chips';

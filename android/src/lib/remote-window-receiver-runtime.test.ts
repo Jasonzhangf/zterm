@@ -2326,4 +2326,107 @@ describe('remote window receiver runtime', () => {
     expect(resolved.mediaStream.getTracks()).toContain(videoTrack);
     expect(resolved.mediaStream.getTracks()).toContain(audioTrack);
   });
+
+  it('arms input-no-frame stall recovery after DataChannel sendStreamInput with zero decoded progress', async () => {
+    let now = 1_000;
+    const onConnectionLost = vi.fn();
+    const runtime = createRemoteWindowReceiverRuntime({
+      peerConnectionFactory: (configuration) => new MockRTCPeerConnection(configuration) as unknown as RTCPeerConnection,
+      mediaStreamFactory: () => new MockMediaStream() as unknown as MediaStream,
+      nowMs: () => now,
+      onConnectionLost,
+    });
+    const offer: RemoteWindowStreamStartedOfferV2Payload = {
+      requestId: 'rw-input-stall',
+      streamId: 'stream-input-stall',
+      targetId: 'pane-1',
+      mediaPlan: 'single-focus',
+      mediaPlanVersion: 2,
+      offer: { type: 'offer', sdp: 'host-offer' },
+      mediaBindings: [{
+        role: 'focus',
+        epoch: 0,
+        mediaStreamId: 'sender-focus-stream',
+        trackId: 'sender-focus-track',
+      }],
+      capture: {
+        source: 'ScreenCaptureKit',
+        frameWidth: 640,
+        frameHeight: 360,
+        frameRate: 30,
+        targetKind: 'iterm2-pane',
+      },
+      transport: { kind: 'webrtc-video' },
+    };
+    const started = runtime.startStream({
+      streamId: offer.streamId,
+      target: makeTarget(),
+      protocolVersion: 2,
+      sendIceCandidate: vi.fn(),
+      sendAnswer: vi.fn(),
+      startRemote: vi.fn(async () => offer),
+    });
+    await flushMicrotasks(20);
+    const peer = MockRTCPeerConnection.instances[0]!;
+    const track = new MockMediaTrack();
+    track.id = 'receiver-focus-track-input';
+    peer.emitVideoTrack(new MockMediaStream([track]), '0');
+    const channel = {
+      label: 'zterm-input',
+      readyState: 'open',
+      bufferedAmount: 0,
+      send: vi.fn(),
+      close: vi.fn(),
+      onmessage: null as null | ((e: MessageEvent) => void),
+    };
+    peer.ondatachannel?.({ channel } as unknown as RTCDataChannelEvent);
+    await started;
+    // Advertise media-control support so keyframe commands are permitted.
+    channel.onmessage?.(new MessageEvent('message', { data: 'zterm-media-v1:10' }));
+    peer.getStats.mockResolvedValue(new Map<string, unknown>([
+      ['inbound-focus', {
+        id: 'inbound-focus',
+        type: 'inbound-rtp',
+        kind: 'video',
+        trackIdentifier: track.id,
+        mid: '0',
+        ssrc: 111,
+        bytesReceived: 1_000,
+        framesReceived: 5,
+        framesDecoded: 5,
+      }],
+    ]));
+
+    // Baseline sample at t=1000, progress at t=2000, then user input at t=2500.
+    await runtime.getStatsSample(offer.streamId, 'focus');
+    now = 2_000;
+    peer.getStats.mockResolvedValue(new Map<string, unknown>([
+      ['inbound-focus', {
+        id: 'inbound-focus',
+        type: 'inbound-rtp',
+        kind: 'video',
+        trackIdentifier: track.id,
+        mid: '0',
+        ssrc: 111,
+        bytesReceived: 2_000,
+        framesReceived: 6,
+        framesDecoded: 6,
+      }],
+    ]));
+    await runtime.getStatsSample(offer.streamId, 'focus');
+
+    now = 2_500;
+    expect(runtime.sendStreamInput(offer.streamId, { type: 'remote-window-input' }, 'reliable')).toBe(true);
+
+    // Flat framesDecoded after input triggers keyframe requests then onConnectionLost.
+    for (const ts of [4_000, 6_000, 8_000, 10_000, 12_000]) {
+      now = ts;
+      await runtime.getStatsSample(offer.streamId, 'focus');
+    }
+    expect(channel.send).toHaveBeenCalledWith('zterm-media-v1:keyframe');
+    expect(onConnectionLost).toHaveBeenCalledWith({
+      streamId: offer.streamId,
+      reason: 'Remote window video receive advanced without decoded frame progress',
+    });
+  });
 });

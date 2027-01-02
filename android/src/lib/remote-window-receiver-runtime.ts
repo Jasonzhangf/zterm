@@ -1,5 +1,6 @@
 // @policy-pep
 import { setConnectionTaskRequired } from './connection-task';
+import { recordClientFailureTelemetry } from './client-failure-telemetry';
 import { reconcileReceiverMediaPlanChip } from './remote-window-receiver-plan-chips';
 import type {
   RemoteWindowStreamIceCandidatePayload,
@@ -114,7 +115,7 @@ export interface RemoteWindowReceiverStartupTelemetry {
   overviewTrackAttachedAt?: number;
 }
 
-export const REMOTE_WINDOW_RECEIVER_TRACK_TIMEOUT_MS = 25_000;
+export const REMOTE_WINDOW_RECEIVER_TRACK_TIMEOUT_MS = 10_000;
 const RTC_NEGOTIATION_STEP_TIMEOUT_MS = 5_000;
 
 type RemoteWindowVideoLane = 'focus' | 'overview';
@@ -159,6 +160,7 @@ interface ActiveRemoteWindowReceiverStream {
   sendVmicGlobal: RemoteAudioSendVmicFn | null;
   audioTrack: MediaStreamTrack | null;
   lastAudioStats: { atMs: number; bytesRecv: number } | null;
+  lastInputAtMs: number | null;
   mediaStream: MediaStream;
   overviewMediaStream: MediaStream | null;
   cleanupDone: boolean;
@@ -472,6 +474,11 @@ entry.rejectTrack = reject;
         error.failureStage = 'track-attach';
         error.lane = role;
         error.elapsedMs = Math.max(0, nowMs() - (entry.trackWaitStartedAt ?? nowMs()));
+        recordClientFailureTelemetry({
+          trigger: 'stream-timeout',
+          reason: error.message,
+          extra: { lane: role, elapsedMs: error.elapsedMs },
+        });
         entry.rejectTrack?.(error);
       }, trackTimeoutMs);
       entry.trackTimeoutIds.set(role, timeoutId);
@@ -610,7 +617,12 @@ if (((isOverview ? entry.overviewTrackAttached : entry.trackAttached))) {
   function awaitNegotiation<T>(entry: ActiveRemoteWindowReceiverStream, step: Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const timer = globalThis.setTimeout(() => {
-        cancel(new Error('Remote window WebRTC negotiation timed out'));
+        const err = new Error('Remote window WebRTC negotiation timed out');
+        recordClientFailureTelemetry({
+          trigger: 'stream-timeout',
+          reason: err.message,
+        });
+        cancel(err);
       }, RTC_NEGOTIATION_STEP_TIMEOUT_MS);
       const clear = () => {
         globalThis.clearTimeout(timer);
@@ -677,6 +689,7 @@ const entry: ActiveRemoteWindowReceiverStream = {
         sendVmicGlobal: null,
         audioTrack: null,
         lastAudioStats: null,
+        lastInputAtMs: null,
         mediaStream,
         overviewMediaStream: null,
         cleanupDone: false,
@@ -1164,6 +1177,7 @@ if ((!inbound)) return sample;
     let laneState = entry.laneStats.get(lane);
         if ((!laneState || !sameStatsIdentity(laneState, identity))) {
     laneState = { tracker: createReceiverStatsTracker(), identity };
+    if (entry.lastInputAtMs !== null) laneState.tracker.recordInput(entry.lastInputAtMs);
     entry.laneStats.set(lane, laneState);
     } else laneState.identity = identity;
     const tick = laneState.tracker.sample({
@@ -1273,6 +1287,17 @@ if ((bytesReceived === null && entry.framesSent === undefined && !peerDisconnect
 })();
 },
 
+    recordInput(streamId: string): boolean {
+      const entry = activeStreams.get(streamId.trim());
+      if (!entry || !isCurrent(entry)) return false;
+      const at = nowMs();
+      entry.lastInputAtMs = at;
+      for (const laneState of entry.laneStats.values()) {
+        laneState.tracker.recordInput(at);
+      }
+      return true;
+    },
+
     sendStreamInput(
       streamId: string,
       envelope: unknown,
@@ -1291,6 +1316,7 @@ if ((!entry || !isCurrent(entry))) return false;
           || (typeof preferredChannel.bufferedAmount === 'number' && preferredChannel.bufferedAmount >= DATA_CHANNEL_BUFFERED_LIMIT_BYTES))) return false;
   try {
           sendWireJsonFrame(preferredChannel, envelope as object);
+          runtime.recordInput(streamId);
           return true;
         } catch {
           return false;

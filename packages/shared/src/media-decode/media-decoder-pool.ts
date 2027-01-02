@@ -95,6 +95,7 @@ function createSlotCropResolver(
 export class MediaDecoderPool {
   private readonly entries = new Map<string, PooledDecoderEntry>();
   private hostContainer: HTMLDivElement | null = null;
+  private unsubscribeLeaseChanges: (() => void) | null = null;
 
   constructor(
     private readonly hub: DecodedFrameSourceHub = globalDecodedFrameSourceHub,
@@ -122,6 +123,7 @@ export class MediaDecoderPool {
       existing.pasteShortcut = options.pasteShortcut;
       existing.canvasLayout = options.canvasLayout ?? null;
       existing.detachedPendingLeaseRelease = false;
+      this.syncLeaseSubscription();
       if (existing.video.srcObject !== mediaStream) {
         existing.video.srcObject = mediaStream;
         void Promise.resolve(existing.video.play?.()).catch(() => undefined);
@@ -213,6 +215,7 @@ export class MediaDecoderPool {
     }
     if (!options?.force && this.shouldRetainForFloatingLease(entry)) {
       entry.detachedPendingLeaseRelease = true;
+      this.syncLeaseSubscription();
       return false;
     }
     this.disposeEntry(entry);
@@ -246,7 +249,38 @@ export class MediaDecoderPool {
     for (const entry of Array.from(this.entries.values())) {
       this.disposeEntry(entry);
     }
+    this.syncLeaseSubscription();
     this.removeHostContainerIfEmpty();
+  }
+
+  private hasPendingDetachedEntries(): boolean {
+    for (const entry of this.entries.values()) {
+      if (entry.detachedPendingLeaseRelease && !entry.disposed) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private syncLeaseSubscription(): void {
+    const needed = this.hasPendingDetachedEntries();
+    if (needed && !this.unsubscribeLeaseChanges) {
+      this.unsubscribeLeaseChanges = this.hub.subscribeLeaseChanges(() => {
+        this.reapPendingDetachedEntries();
+      });
+    } else if (!needed && this.unsubscribeLeaseChanges) {
+      this.unsubscribeLeaseChanges();
+      this.unsubscribeLeaseChanges = null;
+    }
+  }
+
+  private reapPendingDetachedEntries(): void {
+    for (const entry of Array.from(this.entries.values())) {
+      if (entry.detachedPendingLeaseRelease && !entry.disposed && !this.shouldRetainForFloatingLease(entry)) {
+        this.disposeEntry(entry);
+      }
+    }
+    this.syncLeaseSubscription();
   }
 
   private ensureHostContainer(documentRef: Document): HTMLDivElement {
@@ -383,6 +417,7 @@ export class MediaDecoderPool {
     entry.video.srcObject = null;
     entry.video.remove();
     this.entries.delete(entry.streamId);
+    this.syncLeaseSubscription();
     this.removeHostContainerIfEmpty();
   }
 }

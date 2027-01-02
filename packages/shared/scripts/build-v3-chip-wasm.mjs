@@ -16,7 +16,6 @@ execFileSync(
   'cargo',
   [
     'build',
-    '--offline',
     '--locked',
     '--release',
     '--manifest-path',

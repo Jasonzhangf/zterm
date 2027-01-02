@@ -89,17 +89,17 @@ it('merges up to 5 same-host windows into one atlas group and caps >4 independen
   expect(firstPool.error).toBeUndefined();
   expect(firstPool.groups).toHaveLength(1);
   expect(firstPool.groups[0]?.primary).toBe('p1');
-  expect(firstPool.groups[0]?.members.map(m => m.paneId)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
-  expect(firstPool.groups[0]?.members.map(m => m.slot)).toEqual([1, 2, 3, 4, 5]);
+  expect(firstPool.groups[0]?.members.map(m => m.paneId)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9']);
+  expect(firstPool.groups[0]?.members.map(m => m.slot)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
 
   const shiftedPool = workspaceComposition({
-    activePaneId: 'p7',
+    activePaneId: 'p10',
     quadLayout: 'bottom',
     panes: tenPanes,
   });
-  expect(shiftedPool.groups[0]?.primary).toBe('p7');
-  expect(shiftedPool.groups[0]?.members.map(m => m.paneId)).toEqual(['p5', 'p6', 'p7', 'p8', 'p9']);
-  expect(shiftedPool.groups[0]?.members.map(m => m.slot)).toEqual([1, 2, 3, 4, 5]);
+  expect(shiftedPool.groups[0]?.primary).toBe('p10');
+  expect(shiftedPool.groups[0]?.members.map(m => m.paneId)).toEqual(['p10', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9']);
+  expect(shiftedPool.groups[0]?.members.map(m => m.slot)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
   expect(shiftedPool.signature).not.toBe(firstPool.signature);
 
   const sixIndependentHosts = Array.from({ length: 6 }, (_, idx) => pane(`h${idx + 1}`, `target-${idx + 1}`, `host-${idx + 1}`));
@@ -330,4 +330,79 @@ it('syncHostGroupRemovalInWorkspaceLayout drops removed pane, advances focus to 
     ],
   );
   expect(added).toBe(layoutState);
+});
+
+it('merges same-host windows into one stable Atlas group with identical signature across activePaneId switches after clearing solo', () => {
+  const hosts = [
+    {
+      id: 'mac-host',
+      name: 'Mac Studio',
+      bridgeHost: '192.168.0.3',
+      bridgePort: 3333,
+      daemonHostId: 'mac-studio',
+      sessionName: 'main',
+      authToken: '',
+      createdAt: 1,
+    },
+  ] as unknown as Host[];
+
+  const mergedA = workspaceComposition({
+    activePaneId: 'p1',
+    quadLayout: 'bottom',
+    panes: [
+      { id: 'p1', size: 0.5, activeTabId: 't1', tabs: [{ id: 't1', sessionId: 's1', content: { kind: 'stream', connectionRef: 'mac-host', targetRef: 'app-window:10:101' } }] },
+      { id: 'p2', size: 0.5, activeTabId: 't2', tabs: [{ id: 't2', sessionId: 's2', content: { kind: 'stream', connectionRef: 'mac-host', targetRef: 'app-window:20:202' } }] },
+    ],
+  }, hosts);
+  const mergedB = workspaceComposition({
+    activePaneId: 'p2',
+    quadLayout: 'bottom',
+    panes: [
+      { id: 'p1', size: 0.5, activeTabId: 't1', tabs: [{ id: 't1', sessionId: 's1', content: { kind: 'stream', connectionRef: 'mac-host', targetRef: 'app-window:10:101' } }] },
+      { id: 'p2', size: 0.5, activeTabId: 't2', tabs: [{ id: 't2', sessionId: 's2', content: { kind: 'stream', connectionRef: 'mac-host', targetRef: 'app-window:20:202' } }] },
+    ],
+  }, hosts);
+
+  expect(mergedA.error).toBeUndefined();
+  expect(mergedA.groups).toHaveLength(1);
+  expect(mergedA.groups[0]!.members).toHaveLength(2);
+  expect(mergedA.groups[0]!.primary).toBe('p1');
+  expect(mergedB.groups[0]!.primary).toBe('p2');
+  expect(mergedA.signature).toBe(mergedB.signature);
+});
+
+it('keeps all 6 same-host windows in one stable Atlas group without pool eviction across Antigravity <-> iTerm switches', () => {
+  const hosts = [
+    {
+      id: 'mac-host',
+      name: 'Mac Studio',
+      bridgeHost: '192.168.0.3',
+      bridgePort: 3333,
+      daemonHostId: 'mac-studio',
+      sessionName: 'main',
+      authToken: '',
+      createdAt: 1,
+    },
+  ] as unknown as Host[];
+
+  const panes = [
+    { id: 'p1', size: 1 / 6, activeTabId: 't1', tabs: [{ id: 't1', sessionId: 's1', content: { kind: 'stream' as const, connectionRef: 'mac-host', targetRef: 'app-window:10:101', ownerName: 'Gemini' } }] },
+    { id: 'p2', size: 1 / 6, activeTabId: 't2', tabs: [{ id: 't2', sessionId: 's2', content: { kind: 'stream' as const, connectionRef: 'mac-host', targetRef: 'app-window:20:202', ownerName: 'Google Chrome' } }] },
+    { id: 'p3', size: 1 / 6, activeTabId: 't3', tabs: [{ id: 't3', sessionId: 's3', content: { kind: 'stream' as const, connectionRef: 'mac-host', targetRef: 'app-window:30:303', ownerName: 'Antigravity' } }] },
+    { id: 'p4', size: 1 / 6, activeTabId: 't4', tabs: [{ id: 't4', sessionId: 's4', content: { kind: 'stream' as const, connectionRef: 'mac-host', targetRef: 'app-window:40:404', ownerName: 'iTerm' } }] },
+    { id: 'p5', size: 1 / 6, activeTabId: 't5', tabs: [{ id: 't5', sessionId: 's5', content: { kind: 'stream' as const, connectionRef: 'mac-host', targetRef: 'app-window:50:505', ownerName: 'DeepSeek Harness' } }] },
+    { id: 'p6', size: 1 / 6, activeTabId: 't6', tabs: [{ id: 't6', sessionId: 's6', content: { kind: 'stream' as const, connectionRef: 'mac-host', targetRef: 'app-window:60:606', ownerName: '豆包工作' } }] },
+  ];
+
+  const snapshots = panes.map((target) => workspaceComposition({ activePaneId: target.id, quadLayout: 'bottom', panes }, hosts));
+  const baseline = snapshots[0]!;
+  for (const [index, snapshot] of snapshots.entries()) {
+    expect(snapshot.error).toBeUndefined();
+    expect(snapshot.groups).toHaveLength(1);
+    expect(snapshot.groups[0]!.members).toHaveLength(6);
+    expect(snapshot.groups[0]!.members.map((m) => m.slot)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(snapshot.groups[0]!.id).toBe(baseline.groups[0]!.id);
+    expect(snapshot.signature).toBe(baseline.signature);
+    expect(snapshot.groups[0]!.primary).toBe(panes[index]!.id);
+  }
 });

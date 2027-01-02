@@ -21,6 +21,17 @@ import {
   createRelayDeviceStreamRuntime,
 } from '../lib/relay-device-stream-runtime';
 import { runtimeDebug } from '../lib/runtime-debug';
+import {
+  flushClientFailureTelemetry,
+  registerClientFailureTelemetryRuntime,
+  startForegroundResumeTelemetryObserver,
+} from '../lib/client-failure-telemetry';
+import { APP_VERSION } from '../lib/app-version';
+import { getBrowserStorage } from '../lib/browser-storage';
+import {
+  subscribeNativeForegroundResume,
+  subscribeNativeNetworkChange,
+} from '../lib/native-lifecycle-channel';
 import { projectOnlineTraversalRelayDaemonDevicesFromAccount } from '../lib/traversal-relay-devices';
 import type { TraversalRelayDeviceSnapshot } from '../lib/types';
 import { defaultClientControlDirectoryRuntime } from '../lib/client-control-directory-runtime';
@@ -125,7 +136,10 @@ return traversalRelayRefreshMe(account as TraversalRelayAccountState);
       ),
       connectDevicesStream: (streamOptions) => connectTraversalRelayDevicesStream({
         account: streamOptions.account as TraversalRelayAccountState,
-        onOpen: streamOptions.onOpen,
+        onOpen: () => {
+          void flushClientFailureTelemetry({ reason: 'relay-stream-open', force: true });
+          streamOptions.onOpen?.();
+        },
         onDevices: (devices) => {
           streamOptions.onDevices?.(devices);
         },
@@ -212,6 +226,42 @@ return undefined;
     options.bridgeSettings.traversalRelay?.relayBaseUrl,
     persistBridgeSettings,
   ]);
+
+  useEffect(() => {
+    registerClientFailureTelemetryRuntime({
+      readRelayAccount: () => {
+        const account = readTraversalRelayAccountState();
+        if (!account) return null;
+        return {
+          relayBaseUrl: account.relayBaseUrl,
+          accessToken: account.accessToken,
+          deviceId: account.deviceId,
+          deviceName: account.deviceName,
+          platform: account.platform,
+        };
+      },
+      readAppVersion: () => APP_VERSION,
+      readStorage: getBrowserStorage,
+    });
+    const stopResumeObserver = startForegroundResumeTelemetryObserver();
+    const triggerFlush = () => {
+      void flushClientFailureTelemetry({ reason: 'connectivity-restored', force: true });
+    };
+    const unsubNet = subscribeNativeNetworkChange(triggerFlush);
+    const unsubFg = subscribeNativeForegroundResume(triggerFlush);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', triggerFlush);
+    }
+    return () => {
+      stopResumeObserver();
+      unsubNet();
+      unsubFg();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', triggerFlush);
+      }
+      registerClientFailureTelemetryRuntime(null);
+    };
+  }, []);
 
   return {
     relayDevices,

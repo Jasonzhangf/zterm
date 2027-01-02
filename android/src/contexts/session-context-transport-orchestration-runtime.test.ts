@@ -532,7 +532,7 @@ describe('notifyTargetNetworkSignalRuntime', () => {
     targetNetworkProbeRuntime.dispose();
   });
 
-  it('retires a stale CONNECTING transport on foreground-resume after 2.5s instead of waiting for handshake timeout', () => {
+  it('retires a stale CONNECTING transport on foreground-resume after 4.5s instead of killing healthy handshakes', () => {
     vi.useFakeTimers();
     const socket = makeFailedSocket(WebSocket.CONNECTING);
     const targetNetworkProbeRuntime = createSessionTargetNetworkProbeRuntime({ probeTimeoutMs: 1_500, now: Date.now });
@@ -551,16 +551,11 @@ describe('notifyTargetNetworkSignalRuntime', () => {
       })).toEqual([]);
       expect(submitTargetSocketFailure).not.toHaveBeenCalled();
 
+      // At 2.5s a healthy WAN/Relay handshake is still protected.
       vi.advanceTimersByTime(2_500);
-      expect(notifyTargetNetworkSignalRuntime({
-        signal: { source: 'foreground-resume' },
-        targetRuntimes: [{ key: 'daemon-a', sessionIds: ['session-a1'], terminalTransport: socket }],
-        targetNetworkProbeRuntime,
-        sendTargetProbe,
-        submitTargetSocketFailure,
-        submitTargetNetworkProbeError: vi.fn(),
-        runtimeDebug: vi.fn(),
-      })).toEqual([{ targetKey: 'daemon-a', result: 'terminal-socket' }]);
+      expect(submitTargetSocketFailure).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(2_000);
       expect(submitTargetSocketFailure).toHaveBeenCalledWith(
         'daemon-a',
         socket,
@@ -1647,4 +1642,38 @@ it('uses unavailable for query rejection but propagates executor errors once', a
     ...options, queryTargetSessions: async () => ['demo'],
   })).rejects.toBe(failure);
   expect(scheduleReconnect).toHaveBeenCalledTimes(2);
+});
+
+it('retires a zombie CONNECTING socket after 4500ms on first foreground resume via watchdog', () => {
+  vi.useFakeTimers();
+  try {
+    const socket = makeFailedSocket(WebSocket.CONNECTING);
+    const submitTargetSocketFailure = vi.fn();
+    const probeRuntime = createSessionTargetNetworkProbeRuntime({ probeTimeoutMs: 600, now: Date.now });
+
+    notifyTargetNetworkSignalRuntime({
+      signal: { source: 'foreground-resume', fingerprintChanged: false, networkGeneration: 1 },
+      targetRuntimes: [{ key: 'target-zombie', sessionIds: ['s-1'], terminalTransport: socket }],
+      targetNetworkProbeRuntime: probeRuntime,
+      sendTargetProbe: vi.fn(),
+      submitTargetSocketFailure,
+      submitTargetNetworkProbeError: vi.fn(),
+      runtimeDebug: vi.fn(),
+    });
+
+    expect(submitTargetSocketFailure).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(4_499);
+    expect(submitTargetSocketFailure).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(submitTargetSocketFailure).toHaveBeenCalledWith(
+      'target-zombie',
+      socket,
+      'stale connecting transport on foreground resume',
+      true,
+      { immediate: true, resetAttempt: true },
+    );
+    probeRuntime.dispose();
+  } finally {
+    vi.useRealTimers();
+  }
 });

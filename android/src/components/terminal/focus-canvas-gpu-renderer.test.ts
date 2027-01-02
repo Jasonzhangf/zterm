@@ -231,4 +231,32 @@ describe('createFocusCanvasGpuRenderer', () => {
     expect(renderer.draw(createVideo(400, 300), { cropX: 0, cropY: 0, cropW: 400, cropH: 300 })).toBe(false);
     renderer.dispose();
   });
+
+  it('detects silent gl.isContextLost() without webglcontextlost event and notifies onContextLost once', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 800;
+    canvas.height = 600;
+    let lost = false;
+    const gl = {
+      ...createMockWebGlContext(),
+      isContextLost: vi.fn(() => lost),
+    };
+    canvas.getContext = vi.fn((id: string) => (id === 'webgl2' ? gl : null)) as unknown as HTMLCanvasElement['getContext'];
+    const onContextLost = vi.fn();
+    const renderer = createFocusCanvasGpuRenderer(canvas, { onContextLost });
+    const video = createVideo(1600, 900);
+
+    expect(renderer.isContextLost()).toBe(false);
+    expect(renderer.draw(video, { cropX: 0, cropY: 0, cropW: 800, cropH: 450 })).toBe(true);
+
+    lost = true;
+    expect(renderer.isContextLost()).toBe(true);
+    expect(renderer.draw(video, { cropX: 0, cropY: 0, cropW: 800, cropH: 450 })).toBe(false);
+    expect(onContextLost).toHaveBeenCalledTimes(1);
+    expect(renderer.draw(video, { cropX: 0, cropY: 0, cropW: 800, cropH: 450 })).toBe(false);
+    expect(onContextLost).toHaveBeenCalledTimes(1);
+
+    renderer.dispose();
+    expect(gl.deleteTexture).not.toHaveBeenCalled();
+  });
 });

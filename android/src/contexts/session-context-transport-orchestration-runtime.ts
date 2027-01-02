@@ -89,6 +89,7 @@ import {
   markForegroundResumeWsSettled,
   markForegroundResumeWsState,
 } from '../lib/foreground-resume-telemetry';
+import { recordClientFailureTelemetry } from '../lib/client-failure-telemetry';
 import {
   SESSION_LIVE_BUFFER_ADMISSION_CHIPS,
   SESSION_LIVE_BUFFER_ADMISSION_TABLE,
@@ -167,8 +168,17 @@ function projectTargetNetworkProbeFailureMessage(failure: SessionTargetNetworkPr
   return projector(failure);
 }
 
-const STALE_FOREGROUND_CONNECTING_MS = 2_500;
+const STALE_FOREGROUND_CONNECTING_MS = 4_500;
 const connectingSinceBySocket = new WeakMap<BridgeTransportSocket, number>();
+const connectingWatchdogBySocket = new WeakMap<BridgeTransportSocket, ReturnType<typeof setTimeout>>();
+
+function clearConnectingWatchdog(socket: BridgeTransportSocket) {
+  const existing = connectingWatchdogBySocket.get(socket);
+  if (existing !== undefined) {
+    clearTimeout(existing);
+    connectingWatchdogBySocket.delete(socket);
+  }
+}
 
 export function notifyTargetNetworkSignalRuntime(options: {
   signal: SessionTargetNetworkSignal;
@@ -226,10 +236,50 @@ __policyT2: for (const targetRuntime of options.targetRuntimes) {
         if ((socket && socket.readyState === WebSocket.CONNECTING)) {
       const nowMs = Date.now();
       const firstSeen = connectingSinceBySocket.get(socket);
-            if ((firstSeen === undefined)) connectingSinceBySocket.set(socket, nowMs);
-      else if ((nowMs - firstSeen >= STALE_FOREGROUND_CONNECTING_MS)) isStaleConnecting = true;
+            if ((firstSeen === undefined)) {
+              connectingSinceBySocket.set(socket, nowMs);
+              if (foreground) {
+                const liveSocket = socket;
+                clearConnectingWatchdog(liveSocket);
+                const watchdog = setTimeout(() => {
+                  connectingWatchdogBySocket.delete(liveSocket);
+                  if (liveSocket.readyState !== WebSocket.CONNECTING) {
+                    connectingSinceBySocket.delete(liveSocket);
+                    return;
+                  }
+                  connectingSinceBySocket.delete(liveSocket);
+                  markForegroundResumeWsSettled({ ok: false, wsReadyState: liveSocket.readyState, reason: 'stale-connecting-watchdog' });
+                  recordClientFailureTelemetry({
+                    trigger: 'foreground-resume-timeout',
+                    reason: 'stale connecting transport on foreground resume',
+                    traversalDiagnostics: liveSocket.getDiagnostics?.(),
+                    extra: { targetKey: targetRuntime.key, viaWatchdog: true },
+                  });
+                  options.submitTargetSocketFailure(
+                    targetRuntime.key,
+                    liveSocket,
+                    'stale connecting transport on foreground resume',
+                    true,
+                    { immediate: true, resetAttempt: true },
+                  );
+                  options.runtimeDebug('session.mux.target-stale-connecting-retired', {
+                    targetKey: targetRuntime.key,
+                    source: options.signal.source,
+                    viaWatchdog: true,
+                  });
+                }, STALE_FOREGROUND_CONNECTING_MS);
+                connectingWatchdogBySocket.set(liveSocket, watchdog);
+              }
+            }
+      else if ((nowMs - firstSeen >= STALE_FOREGROUND_CONNECTING_MS)) {
+        clearConnectingWatchdog(socket);
+        isStaleConnecting = true;
+      }
     }
-    else if ((socket)) connectingSinceBySocket.delete(socket);
+    else if ((socket)) {
+      clearConnectingWatchdog(socket);
+      connectingSinceBySocket.delete(socket);
+    }
     const admission = TARGET_NETWORK_PROBE_ADMISSION_CHIPS.run(TARGET_NETWORK_PROBE_ADMISSION_TABLE, {
       hasSocket: Boolean(socket),
       isServiceOwned: socket?.transportOwnership === 'service',
@@ -247,8 +297,15 @@ __policyT2: for (const targetRuntime of options.targetRuntimes) {
     }
     if ((admission === 'retire-stale-foreground-connecting')) {
       const liveSocket = socket!;
+      clearConnectingWatchdog(liveSocket);
       connectingSinceBySocket.delete(liveSocket);
       markForegroundResumeWsSettled({ ok: false, wsReadyState: liveSocket.readyState, reason: 'stale-connecting' });
+      recordClientFailureTelemetry({
+        trigger: 'foreground-resume-timeout',
+        reason: 'stale connecting transport on foreground resume',
+        traversalDiagnostics: liveSocket.getDiagnostics?.(),
+        extra: { targetKey: targetRuntime.key, viaWatchdog: false },
+      });
       options.submitTargetSocketFailure(
         targetRuntime.key,
         liveSocket,
@@ -689,6 +746,17 @@ return undefined;
     retryable?: boolean,
     reconnectOptions?: { immediate?: boolean; resetAttempt?: boolean },
   ) => {
+    const isTimeout = /timeout|timed out/i.test(message);
+    const sampleSessionId = options.readTargetTransportRuntime(targetKey)?.sessionIds?.[0];
+    const sampleHost = sampleSessionId ? options.readSessionTransportHost(sampleSessionId) : null;
+    recordClientFailureTelemetry({
+      trigger: isTimeout ? 'connect-timeout' : 'network-unreachable',
+      targetHostId: sampleHost?.relayHostId || sampleHost?.daemonHostId,
+      targetHostName: sampleHost?.name,
+      reason: message,
+      traversalDiagnostics: failedSocket.getDiagnostics?.(),
+      extra: { targetKey, retryable: retryable !== false },
+    });
     routeTargetSocketFailureRuntime({
       targetKey,
       failedSocket,
@@ -901,6 +969,14 @@ return undefined;
         options.refs.pendingSessionTransportOpenIntentsRef.current,
         sessionId,
       );
+      const host = options.readSessionTransportHost(sessionId);
+      recordClientFailureTelemetry({
+        trigger: 'connect-timeout',
+        targetHostId: host?.relayHostId || host?.daemonHostId,
+        targetHostName: host?.name,
+        reason: 'terminal mux channel open timeout',
+        traversalDiagnostics: options.readSessionTargetTerminalSocket(sessionId)?.getDiagnostics?.(),
+      });
       pending?.finalizeFailure('terminal mux channel open timeout', true);
     }, options.sessionHandshakeTimeoutMs);
   };
@@ -999,6 +1075,14 @@ return undefined;
               options.refs.pendingSessionTransportOpenIntentsRef.current,
               intentOptions.sessionId,
             );
+            const host = options.readSessionTransportHost(intentOptions.sessionId);
+            recordClientFailureTelemetry({
+              trigger: 'connect-timeout',
+              targetHostId: host?.relayHostId || host?.daemonHostId,
+              targetHostName: host?.name,
+              reason: 'terminal mux channel ready timeout',
+              traversalDiagnostics: options.readSessionTargetTerminalSocket(intentOptions.sessionId)?.getDiagnostics?.(),
+            });
             pending?.finalizeFailure('terminal mux channel ready timeout', true);
           }, terminalReadyTimeoutMs);
         },

@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { cloneElement, useEffect, type ComponentProps } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { dispatchHarmonyDeviceProfile, encoderBudgetConflictSignalChannel } from '@zterm/shared';
+import { buildMediaSourceKey, dispatchHarmonyDeviceProfile, encoderBudgetConflictSignalChannel, globalDecodedFrameSourceHub } from '@zterm/shared';
 import { WORKSPACE_STREAM_SELECTION, WorkspaceStreamPane } from './WorkspaceStreamPane';
 import { RemoteWindowOverlay } from '../components/terminal/RemoteWindowOverlay';
 import { WorkspaceControls, WorkspaceControlsProvider } from '../components/terminal/WorkspaceControls';
@@ -217,7 +217,7 @@ it('keeps sparse slot IDs and only confirms a candidate once the overlay plays',
   expect(await screen.findByTestId('launch')).not.toBe(button);
 });
 
-it.each([[0, 1], [1, 1], [2, 9], [3, 1.5]])('rejects invalid slots %i and %i', async (a, b) => {
+it.each([[0, 1], [1, 1], [2, 10], [3, 1.5]])('rejects invalid slots %i and %i', async (a, b) => {
   const { pane, failure, start } = atlasTestHost();
   render(pane('app-1', ['app-1', 'app-2'], [a, b]));
   await screen.findByRole('alert');
@@ -1271,10 +1271,51 @@ it('force-recovers a stuck connecting control session even when launch is null',
     );
 
     expect(onPrepareStreamHost).not.toHaveBeenCalledWith(host, { forceReconnect: true });
+    // Foreground resume / online events must not abort an in-flight connecting handshake.
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(8_100);
+      window.dispatchEvent(new Event('online'));
+      window.ZTermNativeLifecycle?.notifyForegroundResume();
+      await vi.advanceTimersByTimeAsync(5_900);
+    });
+    expect(onPrepareStreamHost).not.toHaveBeenCalledWith(host, { forceReconnect: true });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
     });
     expect(onPrepareStreamHost).toHaveBeenCalledWith(host, { forceReconnect: true });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('wakes a disconnected control session immediately on foreground resume without force-reconnecting', async () => {
+  vi.useFakeTimers();
+  try {
+    const host = { id: 'host', daemonHostId: 'studio', bridgeHost: '100.66.1.82', bridgePort: 3333 };
+    const onPrepareStreamHost = vi.fn(() => 'ctl-disc');
+
+    render(
+      <WorkspaceStreamPane
+        {...({
+          slot: 'book/disc-wake',
+          content: { kind: 'stream', connectionRef: 'host', targetRef: 'app-1' },
+          workspaceHosts: [host],
+          workspaceControls: [{ ...host, id: 'ctl-disc', state: 'disconnected' }],
+          workspaceCandidate: false,
+          onPrepareStreamHost,
+          overlay: { requestTargets: vi.fn() },
+          onRequestRemoteWindowStreamStart: vi.fn(),
+          select: vi.fn(),
+          renderRemoteWindow: () => <div data-testid="never-launched" />,
+        } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+      />,
+    );
+
+    const callsBeforeWake = onPrepareStreamHost.mock.calls.length;
+    await act(async () => {
+      window.ZTermNativeLifecycle?.notifyForegroundResume();
+    });
+    expect(onPrepareStreamHost.mock.calls.length).toBeGreaterThan(callsBeforeWake);
+    expect(onPrepareStreamHost).not.toHaveBeenCalledWith(host, { forceReconnect: true });
   } finally {
     vi.useRealTimers();
   }
@@ -1515,4 +1556,210 @@ it('preserves explicitVirtualSize and detached floating virtual display sizes an
     />,
   );
   await waitFor(() => expect(screen.getByTestId('detached-vd-target').textContent).toBe('app-window:0:display:virtual:720x960'));
+});
+
+it('keeps Atlas stream mounted without reconnect when switching between panes with differing virtualDisplaySizeMode', async () => {
+  const host = { id: 'mac-host', daemonHostId: 'mac-studio', name: 'Mac Studio' };
+  const targets = [
+    {
+      streamTargetId: 'app-window:10:1',
+      workspaceAtlas: true,
+      workspaceAtlasSlots: true,
+      workspaceTransactions: true,
+      videoTarget: { kind: 'app-window', pid: 10, windowId: '1', title: 'Editor', ownerName: 'Code' },
+      inputTarget: { kind: 'app-window' },
+      streamMode: 'interactive',
+    },
+    {
+      streamTargetId: 'app-window:20:2',
+      workspaceAtlas: true,
+      workspaceAtlasSlots: true,
+      workspaceTransactions: true,
+      videoTarget: { kind: 'app-window', pid: 20, windowId: '2', title: 'Terminal', ownerName: 'iTerm2' },
+      inputTarget: { kind: 'app-window' },
+      streamMode: 'interactive',
+    },
+  ];
+  const requestTargets = vi.fn(async () => ({ targets }));
+  const startStream = vi.fn(async () => ({ streamId: 'atlas-stable-1' }));
+  let mounts = 0;
+  let unmounts = 0;
+  function DummyOverlay(props: Parameters<NonNullable<ComponentProps<typeof WorkspaceStreamPane>['renderRemoteWindow']>>[0]) {
+    useEffect(() => {
+      mounts += 1;
+      void props.startStream?.(props.activeSessionId!, props.pendingStreamLaunchIntent!.target, 'atlas-stable-1', { videoProfile: { tier: 'high', maxBitrateBps: 1000000, targetFps: 60 } } as never);
+      return () => { unmounts += 1; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    return <div data-testid="atlas-vd-focus">{props.workspaceAtlasFocus}</div>;
+  }
+
+  const makeProps = (targetRef: string, virtualDisplaySizeMode?: 'manual' | 'adaptive'): ComponentProps<typeof WorkspaceStreamPane> => ({
+    slot: 'book/atlas-vd',
+    content: { kind: 'stream', connectionRef: 'mac-host', targetRef, ...(virtualDisplaySizeMode ? { virtualDisplaySizeMode } : {}) },
+    atlasTargets: ['app-window:10:1', 'app-window:20:2'],
+    atlasSlots: [1, 2],
+    atlasFocus: targetRef,
+    workspaceHosts: [host] as unknown as ComponentProps<typeof WorkspaceStreamPane>['workspaceHosts'],
+    workspaceControls: [{ ...host, id: 'ctl-mac', state: 'connected' }] as unknown as ComponentProps<typeof WorkspaceStreamPane>['workspaceControls'],
+    overlay: { requestTargets } as unknown as ComponentProps<typeof WorkspaceStreamPane>['overlay'],
+    onPrepareStreamHost: vi.fn(() => 'ctl-mac'),
+    renderRemoteWindow: (props) => <DummyOverlay {...props} />,
+    onRequestRemoteWindowStreamStart: startStream as unknown as ComponentProps<typeof WorkspaceStreamPane>['onRequestRemoteWindowStreamStart'],
+    select: vi.fn(),
+  });
+
+  const view = render(<WorkspaceStreamPane {...makeProps('app-window:10:1', 'manual')} />);
+  await waitFor(() => expect(startStream).toHaveBeenCalledTimes(1));
+  expect((await screen.findByTestId('atlas-vd-focus')).textContent).toBe('app-window:10:1');
+
+  view.rerender(<WorkspaceStreamPane {...makeProps('app-window:20:2', undefined)} />);
+  expect(screen.getByTestId('atlas-vd-focus').textContent).toBe('app-window:20:2');
+
+  expect(mounts).toBe(1);
+  expect(unmounts).toBe(0);
+  expect(startStream).toHaveBeenCalledTimes(1);
+});
+
+it('publishes decoded-frame hub alias when an Atlas member window is recycled to a new streamTargetId', async () => {
+  globalDecodedFrameSourceHub.reset();
+  const host = { id: 'mac-host', daemonHostId: 'mac-studio', name: 'Mac Studio' };
+  const targets = [
+    {
+      streamTargetId: 'app-window:10:999',
+      workspaceAtlas: true,
+      workspaceAtlasSlots: true,
+      workspaceTransactions: true,
+      videoTarget: { kind: 'app-window', pid: 10, windowId: '999', title: 'Editor', ownerName: 'Code', appBundleId: 'com.microsoft.VSCode' },
+      inputTarget: { kind: 'app-window' },
+      streamMode: 'interactive',
+    },
+    {
+      streamTargetId: 'app-window:20:2',
+      workspaceAtlas: true,
+      workspaceAtlasSlots: true,
+      workspaceTransactions: true,
+      videoTarget: { kind: 'app-window', pid: 20, windowId: '2', title: 'Terminal', ownerName: 'iTerm2', appBundleId: 'com.googlecode.iterm2' },
+      inputTarget: { kind: 'app-window' },
+      streamMode: 'interactive',
+    },
+  ];
+  const requestTargets = vi.fn(async () => ({ targets }));
+  const view = render(
+    <WorkspaceStreamPane
+      {...({
+        slot: 'book/atlas-alias',
+        content: { kind: 'stream', connectionRef: 'mac-host', targetRef: 'app-window:10:111' },
+        atlasTargets: ['app-window:10:111', 'app-window:20:2'],
+        atlasBindings: [
+          { kind: 'stream', connectionRef: 'mac-host', targetRef: 'app-window:10:111', appBundleId: 'com.microsoft.VSCode', ownerName: 'Code' },
+          { kind: 'stream', connectionRef: 'mac-host', targetRef: 'app-window:20:2', appBundleId: 'com.googlecode.iterm2', ownerName: 'iTerm2' },
+        ],
+        atlasSlots: [1, 2],
+        atlasFocus: 'app-window:10:111',
+        workspaceHosts: [host],
+        workspaceControls: [{ ...host, id: 'ctl-mac', state: 'connected' }],
+        overlay: { requestTargets },
+        onPrepareStreamHost: vi.fn(() => 'ctl-mac'),
+        renderRemoteWindow: (props: Parameters<NonNullable<ComponentProps<typeof WorkspaceStreamPane>['renderRemoteWindow']>>[0]) => (
+          <div data-testid="alias-ready">{props.workspaceAtlasFocus}</div>
+        ),
+        onRequestRemoteWindowStreamStart: vi.fn(async () => ({ streamId: 's-alias' })),
+        select: vi.fn(),
+      } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+    />,
+  );
+  await waitFor(() => expect(screen.getByTestId('alias-ready').textContent).toBe('app-window:10:999'));
+  expect(
+    globalDecodedFrameSourceHub.resolveCanonicalKey(buildMediaSourceKey('mac-studio', 'app-window:10:111')),
+  ).toBe(buildMediaSourceKey('mac-studio', 'app-window:10:999'));
+  view.unmount();
+  expect(
+    globalDecodedFrameSourceHub.resolveCanonicalKey(buildMediaSourceKey('mac-studio', 'app-window:10:111')),
+  ).toBe(buildMediaSourceKey('mac-studio', 'app-window:10:111'));
+});
+
+it('keeps a 6-window merged Atlas stream mounted with one startStream call across focus switches to iTerm and window 6', async () => {
+  const host = { id: 'mac-host', daemonHostId: 'mac-studio', name: 'Mac Studio' };
+  const specs = [
+    { pid: 10, win: '101', title: 'Gemini', owner: 'Gemini', bundle: 'com.google.gemini' },
+    { pid: 20, win: '202', title: 'Chrome', owner: 'Google Chrome', bundle: 'com.google.Chrome' },
+    { pid: 30, win: '303', title: 'Antigravity', owner: 'Antigravity', bundle: 'com.google.antigravity' },
+    { pid: 40, win: '404', title: 'zsh', owner: 'iTerm2', bundle: 'com.googlecode.iterm2' },
+    { pid: 50, win: '505', title: 'DeepSeek', owner: 'DeepSeek Harness', bundle: 'com.deepseek.harness' },
+    { pid: 60, win: '606', title: '豆包', owner: '豆包工作', bundle: 'com.bytedance.doubao' },
+  ];
+  const targets = specs.map((s) => ({
+    streamTargetId: `app-window:${s.pid}:${s.win}`,
+    workspaceAtlas: true,
+    workspaceAtlasSlots: true,
+    workspaceTransactions: true,
+    videoTarget: {
+      kind: 'app-window',
+      pid: s.pid,
+      windowId: s.win,
+      title: s.title,
+      ownerName: s.owner,
+      appBundleId: s.bundle,
+      windowBoundsTopLeftPx: { x: 0, y: 0, width: 1280, height: 800 },
+    },
+    inputTarget: { kind: 'app-window' },
+    streamMode: 'interactive',
+  }));
+  const atlasTargets = targets.map((t) => t.streamTargetId);
+  const atlasBindings = specs.map((s, idx) => ({
+    kind: 'stream' as const,
+    connectionRef: 'mac-host',
+    targetRef: atlasTargets[idx]!,
+    appBundleId: s.bundle,
+    ownerName: s.owner,
+    title: s.title,
+  }));
+  const requestTargets = vi.fn(async () => ({ targets }));
+  const startStream = vi.fn(async () => ({ streamId: 's-atlas-6' }));
+  let mounts = 0;
+  let unmounts = 0;
+  function DummySixOverlay(props: Parameters<NonNullable<ComponentProps<typeof WorkspaceStreamPane>['renderRemoteWindow']>>[0]) {
+    useEffect(() => {
+      mounts += 1;
+      void props.startStream?.(
+        'ctl-mac',
+        props.pendingStreamLaunchIntent!.target,
+        's-atlas-6',
+        { videoProfile: { width: 1280, height: 800, frameRate: 30, bitrateBps: 4_000_000 } } as never,
+      );
+      return () => { unmounts += 1; };
+    }, []);
+    return <div data-testid="atlas-6-focus">{props.workspaceAtlasFocus}</div>;
+  }
+  const makeProps = (focusRef: string): ComponentProps<typeof WorkspaceStreamPane> => ({
+    slot: 'book/atlas-6',
+    content: { kind: 'stream', connectionRef: 'mac-host', targetRef: focusRef },
+    atlasTargets,
+    atlasBindings,
+    atlasKinds: atlasTargets.map(() => 'stream'),
+    atlasSlots: [1, 2, 3, 4, 5, 6],
+    atlasFocus: focusRef,
+    workspaceHosts: [host] as unknown as ComponentProps<typeof WorkspaceStreamPane>['workspaceHosts'],
+    workspaceControls: [{ ...host, id: 'ctl-mac', state: 'connected' }] as unknown as ComponentProps<typeof WorkspaceStreamPane>['workspaceControls'],
+    overlay: { requestTargets } as unknown as ComponentProps<typeof WorkspaceStreamPane>['overlay'],
+    onPrepareStreamHost: vi.fn(() => 'ctl-mac'),
+    renderRemoteWindow: (props) => <DummySixOverlay {...props} />,
+    onRequestRemoteWindowStreamStart: startStream as unknown as ComponentProps<typeof WorkspaceStreamPane>['onRequestRemoteWindowStreamStart'],
+    select: vi.fn(),
+  });
+
+  const view = render(<WorkspaceStreamPane {...makeProps('app-window:30:303')} />);
+  await waitFor(() => expect(startStream).toHaveBeenCalledTimes(1));
+  expect((await screen.findByTestId('atlas-6-focus')).textContent).toBe('app-window:30:303');
+
+  view.rerender(<WorkspaceStreamPane {...makeProps('app-window:40:404')} />);
+  expect(screen.getByTestId('atlas-6-focus').textContent).toBe('app-window:40:404');
+
+  view.rerender(<WorkspaceStreamPane {...makeProps('app-window:60:606')} />);
+  expect(screen.getByTestId('atlas-6-focus').textContent).toBe('app-window:60:606');
+
+  expect(mounts).toBe(1);
+  expect(unmounts).toBe(0);
+  expect(startStream).toHaveBeenCalledTimes(1);
 });
