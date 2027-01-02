@@ -239,4 +239,187 @@ describe('TerminalWorkspaceStageProjection pane more menu font-size tiers and cu
     const railSlot = screen.getByTestId('slot-pane-rail');
     expect(railSlot.firstElementChild).toBe(railHeader);
   });
+
+  it('dismisses screenshot menu on stopPropagation pointerdown, scroll, resize, pane switch, and tab hide while keeping inside clicks and trigger toggle working', () => {
+    const p1 = {
+      id: 'pane-main',
+      size: 0.5,
+      activeTabId: 't1',
+      tabs: [{ id: 't1', title: 'Doubao', content: { kind: 'stream' as const, connectionRef: 'ctrl-1', targetRef: 'app-window:1:1', title: 'Doubao', ownerName: 'Doubao' } }],
+    };
+    const p2 = {
+      id: 'pane-rail',
+      size: 0.5,
+      activeTabId: 't2',
+      tabs: [{ id: 't2', title: 'Antigravity', content: { kind: 'stream' as const, connectionRef: 'ctrl-1', targetRef: 'app-window:2:2', title: 'Antigravity', ownerName: 'Antigravity' } }],
+    };
+    const ctrlSession = {
+      id: 'ctrl-1',
+      hostId: 'h1',
+      connectionName: 'Mac Studio',
+      bridgeHost: '100.66.1.82',
+      bridgePort: 3333,
+      sessionName: 'ctl',
+      title: 'ctl',
+      ws: null,
+      state: 'connected',
+      hasUnread: false,
+      createdAt: 1,
+    } as unknown as Session;
+    const onUploadScreenshotToFileHub = vi.fn().mockResolvedValue({ ok: true, message: 'ok' });
+    const onOpenFileHubForPane = vi.fn();
+
+    function MenuHarness({
+      activePaneId = p1.id,
+      workspaceTabHidden = false,
+    }: {
+      readonly activePaneId?: string;
+      readonly workspaceTabHidden?: boolean;
+    }) {
+      const workspace: AndroidWorkspaceState = {
+        id: 'ws-menu',
+        name: 'Menu Workspace',
+        activePaneId,
+        quadLayout: 'top',
+        panes: [p1, p2],
+        splitTree: { type: 'leaf', id: 'leaf-1', paneId: p1.id },
+      } as unknown as AndroidWorkspaceState;
+      const projection = useTerminalWorkspaceStageProjection({
+        workspace,
+        workspaceId: 'ws-menu',
+        workspaceTabHidden,
+        workspaceLayout: workspace,
+        workspaceControls: [ctrlSession],
+        workspaceHosts: [],
+        visiblePaneEntries: [
+          { pane: p1 as never, paneIndex: 0, session: null },
+          { pane: p2 as never, paneIndex: 1, session: null },
+        ],
+        splitVisible: true,
+        viewportWidth: 390,
+        viewportHeight: 844,
+        currentMaxSplitCount: 4,
+        sessions: [ctrlSession],
+        activeSessionId: 'ctrl-1',
+        pendingStreamLaunchIntent: null,
+        sharedRemoteWindowSlotProps: { activeSessionId: 'ctrl-1', sendStageControl: vi.fn() } as never,
+        onRequestRemoteWindowStreamStart: vi.fn(),
+        onSwitchSession: vi.fn(),
+        splitPane: vi.fn(),
+        setActivePane: vi.fn(),
+        handleRemoteWindowInputContextChange: vi.fn(),
+        handleRemoteWindowOverlayOpenStateChange: vi.fn(),
+        handleRemoteWindowBodySubscriptionSuppressedChange: vi.fn(),
+        reportStreamSurface: vi.fn(),
+        onUploadScreenshotToFileHub,
+        onOpenFileHubForPane,
+      });
+      return (
+        <div>
+          <div data-testid="scroll-container" />
+          <div
+            data-testid="stop-prop-sibling"
+            onPointerDown={(event) => event.stopPropagation()}
+          />
+          {projection.stageEntries.map((entry) => (
+            <div key={entry.pane.id} data-testid={`slot-${entry.pane.id}`}>
+              {entry.actions}
+              {entry.content}
+            </div>
+          ))}
+          {projection.screenshotToastNode}
+        </div>
+      );
+    }
+
+    const { rerender } = render(<MenuHarness />);
+    const railTrigger = screen.getByTestId('pane-rail-screenshot-pane-rail');
+
+    // Open menu and dismiss via pointerdown on a stopPropagation() sibling (e.g. rail tile or pane header).
+    fireEvent.click(railTrigger);
+    expect(screen.getByTestId('pane-screenshot-menu')).toBeTruthy();
+    fireEvent.pointerDown(screen.getByTestId('stop-prop-sibling'));
+    expect(screen.queryByTestId('pane-screenshot-menu')).toBeNull();
+
+    // Dismiss via pointerdown on main pane header (real stopPropagation() element).
+    fireEvent.click(railTrigger);
+    expect(screen.getByTestId('pane-screenshot-menu')).toBeTruthy();
+    fireEvent.pointerDown(screen.getByTestId('pane-header-pane-main'));
+    expect(screen.queryByTestId('pane-screenshot-menu')).toBeNull();
+
+    // Inside pointerdown must NOT dismiss before onClick runs.
+    fireEvent.click(railTrigger);
+    const openHubBtn = screen.getByTestId('pane-screenshot-action-open-hub');
+    fireEvent.pointerDown(openHubBtn);
+    expect(screen.getByTestId('pane-screenshot-menu')).toBeTruthy();
+    fireEvent.click(openHubBtn);
+    expect(onOpenFileHubForPane).toHaveBeenCalledWith('pane-rail');
+    expect(screen.queryByTestId('pane-screenshot-menu')).toBeNull();
+
+    // Re-tapping the camera trigger (pointerDown + click) must toggle closed cleanly.
+    fireEvent.click(railTrigger);
+    expect(screen.getByTestId('pane-screenshot-menu')).toBeTruthy();
+    fireEvent.pointerDown(railTrigger);
+    expect(screen.getByTestId('pane-screenshot-menu')).toBeTruthy();
+    fireEvent.click(railTrigger);
+    expect(screen.queryByTestId('pane-screenshot-menu')).toBeNull();
+
+    // Scroll inside menu stays open; scroll outside dismisses.
+    fireEvent.click(railTrigger);
+    fireEvent.scroll(screen.getByTestId('pane-screenshot-menu'));
+    expect(screen.getByTestId('pane-screenshot-menu')).toBeTruthy();
+    fireEvent.scroll(screen.getByTestId('scroll-container'));
+    expect(screen.queryByTestId('pane-screenshot-menu')).toBeNull();
+
+    // Window resize dismisses.
+    fireEvent.click(railTrigger);
+    expect(screen.getByTestId('pane-screenshot-menu')).toBeTruthy();
+    fireEvent.resize(window);
+    expect(screen.queryByTestId('pane-screenshot-menu')).toBeNull();
+
+    // Switching active pane dismisses.
+    fireEvent.click(railTrigger);
+    expect(screen.getByTestId('pane-screenshot-menu')).toBeTruthy();
+    rerender(<MenuHarness activePaneId={p2.id} />);
+    expect(screen.queryByTestId('pane-screenshot-menu')).toBeNull();
+
+    // Hiding workspace tab dismisses.
+    fireEvent.click(railTrigger);
+    expect(screen.getByTestId('pane-screenshot-menu')).toBeTruthy();
+    rerender(<MenuHarness activePaneId={p2.id} workspaceTabHidden />);
+    expect(screen.queryByTestId('pane-screenshot-menu')).toBeNull();
+  });
+
+  it('dismisses pane more menu on stopPropagation pointerdown while keeping inside clicks and trigger toggle working', () => {
+    render(
+      <div>
+        <div
+          data-testid="stop-prop-sibling"
+          onPointerDown={(event) => event.stopPropagation()}
+        />
+        <Harness sendStageControl={vi.fn()} />
+      </div>,
+    );
+    const moreTrigger = screen.getByTestId('pane-more-pane-stream-1');
+
+    fireEvent.click(moreTrigger);
+    const menu = screen.getByTestId('pane-more-menu-pane-stream-1');
+    expect(menu).toBeTruthy();
+
+    // Inside pointerdown stays open.
+    fireEvent.pointerDown(menu);
+    expect(screen.getByTestId('pane-more-menu-pane-stream-1')).toBeTruthy();
+
+    // Trigger pointerdown stays open so click toggles closed cleanly.
+    fireEvent.pointerDown(moreTrigger);
+    expect(screen.getByTestId('pane-more-menu-pane-stream-1')).toBeTruthy();
+    fireEvent.click(moreTrigger);
+    expect(screen.queryByTestId('pane-more-menu-pane-stream-1')).toBeNull();
+
+    // Outside pointerdown on a stopPropagation() sibling dismisses.
+    fireEvent.click(moreTrigger);
+    expect(screen.getByTestId('pane-more-menu-pane-stream-1')).toBeTruthy();
+    fireEvent.pointerDown(screen.getByTestId('stop-prop-sibling'));
+    expect(screen.queryByTestId('pane-more-menu-pane-stream-1')).toBeNull();
+  });
 });

@@ -408,31 +408,50 @@ export function useTerminalWorkspaceStageProjection({
     return () => { timer !== null && window.clearTimeout(timer); };
   }, [screenshotToast]);
   useEffect(() => {
-    const onPointerDown = () => setOpenPaneMenuId(null);
+    if (!openPaneMenuId) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.workspace-pane-more-anchor')) return;
+      setOpenPaneMenuId(null);
+    };
     const onKeyDown = (event: KeyboardEvent) => { event.key === 'Escape' && setOpenPaneMenuId(null); };
-    openPaneMenuId && (window.addEventListener('pointerdown', onPointerDown), window.addEventListener('keydown', onKeyDown));
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown);
     return () => {
-      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [openPaneMenuId]);
   useEffect(() => {
     if (!screenshotMenuAnchor) return undefined;
     const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (target && (screenshotMenuRef.current?.contains(target) || screenshotMenuAnchor.triggerEl.contains(target))) return;
+      const target = event.target;
+      if (target instanceof Node && (screenshotMenuRef.current?.contains(target) || screenshotMenuAnchor.triggerEl.contains(target))) return;
       setScreenshotMenuAnchor(null);
     };
+    const onScroll = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Node && screenshotMenuRef.current?.contains(target)) return;
+      setScreenshotMenuAnchor(null);
+    };
+    const onResize = () => setScreenshotMenuAnchor(null);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setScreenshotMenuAnchor(null);
     };
-    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onResize);
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [screenshotMenuAnchor]);
+  useEffect(() => {
+    setScreenshotMenuAnchor(null);
+  }, [workspace.activePaneId, workspaceTabHidden]);
   const desiredQuadMainColumns = workspace.quadMainColumns ?? localQuadMainColumns;
   const quadMainPaneIdsState = workspace.quadMainPaneIds ?? localQuadMainPaneIds;
   const atlasPolicyOverride: AtlasPolicyOverride = normalizeAtlasPolicyOverride(
@@ -477,6 +496,7 @@ export function useTerminalWorkspaceStageProjection({
   ), [quad, quadMainPaneIdsState, visibleNonDetachedIds, workspace.activePaneId, previousActivePaneId, effectiveQuadMainColumns]);
   const quadMainPaneIdSet = useMemo(() => new Set(quadMainPaneIds), [quadMainPaneIds]);
   const handleSelectPreviewRailPane = (clickedPaneId: string) => {
+    setScreenshotMenuAnchor(null);
     const selection = applyQuadRailSelection({
       mainPaneIds: quadMainPaneIds,
       activePaneId: workspace.activePaneId,
