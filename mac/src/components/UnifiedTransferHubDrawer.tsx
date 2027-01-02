@@ -619,12 +619,17 @@ return (!open) ? (null) : ((
                 type="button"
                 data-testid={`unified-transfer-hub-tab-${tab.id}`}
                 aria-pressed={isActive}
-                className={isActive ? 'mac-primary-button' : 'mac-secondary-button'}
+                className="mac-secondary-button"
                 style={{
                   fontSize: 12,
                   padding: '5px 6px',
                   whiteSpace: 'nowrap',
-                  ...(isActive ? { background: 'var(--shell-panelActive)', color: 'var(--shell-panelActiveText)', borderColor: 'var(--shell-panelMuted)', fontWeight: 600 } : {}),
+                  ...(isActive ? {
+                    background: 'var(--design-selected-strong, var(--shell-panelActive))',
+                    color: 'var(--design-text, var(--shell-panelText))',
+                    borderColor: 'var(--design-outline-strong, var(--shell-panelMuted))',
+                    fontWeight: 600,
+                  } : {}),
                 }}
                 onClick={() => setActiveTab(tab.id)}
               >
@@ -635,7 +640,7 @@ return (!open) ? (null) : ((
         </div>
 
         {statusText && (
-          <div style={{ fontSize: 11, color: '#86efac', background: 'rgba(34,197,94,0.14)', padding: '5px 8px', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+          <div style={{ fontSize: 11, color: 'var(--design-success, #63c79b)', background: 'color-mix(in srgb, var(--design-success, #63c79b) 14%, transparent)', padding: '5px 8px', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
             <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={statusText}>{statusText}</span>
             {lastDownloadedPath && fileHubApi?.revealPath && (
               <button
@@ -651,13 +656,13 @@ return (!open) ? (null) : ((
           </div>
         )}
         {errorText && (
-          <div style={{ fontSize: 11, color: '#fca5a5', background: 'rgba(239,68,68,0.14)', padding: '5px 8px', borderRadius: 6 }}>
+          <div style={{ fontSize: 11, color: 'var(--design-danger, #ee8178)', background: 'color-mix(in srgb, var(--design-danger, #ee8178) 14%, transparent)', padding: '5px 8px', borderRadius: 6 }}>
             {errorText}
           </div>
         )}
 
         {activeTab === 'file' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
             {recentInbox.length > 0 ? (
               <div
                 data-testid="unified-transfer-hub-recent-inbox"
@@ -667,19 +672,21 @@ return (!open) ? (null) : ((
                   gap: 6,
                   padding: '8px 10px',
                   borderRadius: 7,
-                  background: '#1b1f24',
-                  border: '1px solid #252a30',
+                  background: 'var(--design-surface-raised, var(--shell-panelSurface))',
+                  border: '1px solid var(--design-outline, color-mix(in srgb, var(--shell-panelMuted) 28%, transparent))',
+                  minWidth: 0,
+                  boxSizing: 'border-box',
                 }}
               >
-                <div style={{ fontSize: 11, fontWeight: 600, color: '#63c79b' }}>
+                <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--design-success, #63c79b)' }}>
                   刚刚直传到达 ({recentInbox.length})
                 </div>
                 {recentInbox.slice(0, 3).map((entry) => (
                   <div
                     key={`${entry.localPath}-${entry.arrivedAtMs}`}
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 12 }}
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 12, minWidth: 0 }}
                   >
-                    <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#eceef0' }}>
+                    <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--design-text, var(--shell-panelText))' }}>
                       {entry.fileName}
                     </span>
                     <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
@@ -783,8 +790,15 @@ return (!open) ? (null) : ((
               <button
                 type="button"
                 data-testid="unified-transfer-hub-upload-btn"
-                className="mac-primary-button"
-                style={{ fontSize: 12, padding: '6px 14px', fontWeight: 600 }}
+                className="mac-secondary-button"
+                style={{
+                  fontSize: 12,
+                  padding: '6px 14px',
+                  fontWeight: 600,
+                  background: 'var(--design-selected-strong, var(--shell-panelActive))',
+                  color: 'var(--design-text, var(--shell-panelText))',
+                  borderColor: 'var(--design-outline-strong, var(--shell-panelMuted))',
+                }}
                 onClick={() => void handleSelectAndPut()}
                 disabled={loading}
               >
@@ -903,15 +917,17 @@ return (!open) ? (null) : ((
                   <button
                     type="button"
                     data-testid="unified-transfer-hub-delete-selected"
-                    className="mac-primary-button"
+                    className="mac-secondary-button"
                     disabled={selectedVisibleItems.length === 0 || busyItemId !== null}
                     style={{
                       fontSize: 11,
                       padding: '2px 10px',
                       minHeight: 22,
                       whiteSpace: 'nowrap',
-                      background: selectedVisibleItems.length > 0 ? '#dc2626' : undefined,
-                      borderColor: selectedVisibleItems.length > 0 ? '#ef4444' : undefined,
+                      background: selectedVisibleItems.length > 0 ? 'var(--design-danger, #ee8178)' : undefined,
+                      borderColor: selectedVisibleItems.length > 0 ? 'var(--design-danger, #ee8178)' : undefined,
+                      color: selectedVisibleItems.length > 0 ? 'var(--design-on-primary, #0d0f11)' : undefined,
+                      fontWeight: 600,
                     }}
                     onClick={() => void handleRemoveItems(selectedVisibleItems)}
                   >

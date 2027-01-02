@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MinimalIcon } from '../ambient';
+import { AmbientButton, MinimalIcon } from '../ambient';
 import { HubTargetCapsuleBar, type HubTargetOption } from './HubTargetCapsuleBar';
 import {
   decideSuperHubDropRoute,
@@ -99,10 +99,14 @@ export function QuickDropChoiceModal({
       <div
         style={{
           width: 'min(100%, 380px)',
+          maxWidth: '100%',
+          maxHeight: '85vh',
+          overflow: 'hidden',
+          boxSizing: 'border-box',
           borderRadius: 10,
-          border: '1px solid var(--zterm-panel-border, #252a30)',
-          background: 'var(--zterm-panel-surface, #14171a)',
-          color: 'var(--zterm-panel-text, #eceef0)',
+          border: '1px solid var(--design-outline, var(--zterm-panel-border))',
+          background: 'var(--design-surface, var(--zterm-panel-surface))',
+          color: 'var(--design-text, var(--zterm-panel-text))',
           padding: 16,
           display: 'flex',
           flexDirection: 'column',
@@ -200,8 +204,9 @@ export function QuickDropChoiceModal({
           </>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <button
+            <AmbientButton
               type="button"
+              variant="option"
               data-testid="superhub-drop-open-remote"
               onClick={() => {
                 const items = state.items;
@@ -226,12 +231,22 @@ export function QuickDropChoiceModal({
                   onShowToast(msg, errors.length > 0 ? 'error' : 'success');
                 }).finally(() => revokePreviewUrls(items));
               }}
-              style={{ padding: '11px 12px', borderRadius: 10, fontWeight: 600, background: 'var(--zterm-panel-active-text)', color: 'var(--zterm-panel-active)', border: 'none' }}
+              style={{
+                width: '100%',
+                minHeight: 40,
+                padding: '10px 12px',
+                borderRadius: 8,
+                fontWeight: 600,
+                backgroundColor: 'var(--design-selected-strong, var(--zterm-panel-active))',
+                color: 'var(--design-text, var(--zterm-panel-text))',
+                border: '1px solid var(--design-outline-strong, var(--zterm-panel-border))',
+              }}
             >
               发过去直接打开
-            </button>
-            <button
+            </AmbientButton>
+            <AmbientButton
               type="button"
+              variant="option"
               data-testid="superhub-drop-paste-path-remote"
               onClick={() => {
                 const items = state.items;
@@ -269,34 +284,62 @@ export function QuickDropChoiceModal({
                   );
                 }).finally(() => revokePreviewUrls(items));
               }}
-              style={{ padding: '11px 12px', borderRadius: 10, fontWeight: 600 }}
+              style={{
+                width: '100%',
+                minHeight: 40,
+                padding: '10px 12px',
+                borderRadius: 8,
+                fontWeight: 600,
+                backgroundColor: 'var(--design-surface-raised, var(--zterm-panel-surface))',
+                color: 'var(--design-text, var(--zterm-panel-text))',
+                border: '1px solid var(--design-outline, var(--zterm-panel-border))',
+              }}
             >
               发过去并贴路径
-            </button>
-            <button
+            </AmbientButton>
+            <AmbientButton
               type="button"
+              variant="option"
               data-testid="superhub-drop-to-file-hub"
               onClick={() => {
                 const items = state.items;
                 decideSuperHubDropRoute(hasRemotePanel, 'send-hub');
                 onUpdateState({ items, forceHubOnly: state.forceHubOnly, showHubPicker: true });
               }}
-              style={{ padding: '11px 12px', borderRadius: 10, fontWeight: 600 }}
+              style={{
+                width: '100%',
+                minHeight: 40,
+                padding: '10px 12px',
+                borderRadius: 8,
+                fontWeight: 600,
+                backgroundColor: 'var(--design-surface-raised, var(--zterm-panel-surface))',
+                color: 'var(--design-text, var(--zterm-panel-text))',
+                border: '1px solid var(--design-outline, var(--zterm-panel-border))',
+              }}
             >
               传到中转站
-            </button>
-            <button
+            </AmbientButton>
+            <AmbientButton
               type="button"
+              variant="option"
               data-testid="superhub-drop-cancel"
               onClick={() => {
                 decideSuperHubDropRoute(hasRemotePanel, 'cancel');
                 revokePreviewUrls(state.items);
                 onUpdateState(null);
               }}
-              style={{ padding: '8px 12px', borderRadius: 10 }}
+              style={{
+                width: '100%',
+                minHeight: 36,
+                padding: '8px 12px',
+                borderRadius: 8,
+                backgroundColor: 'transparent',
+                color: 'var(--design-text-muted, var(--zterm-panel-muted))',
+                border: '1px solid var(--design-outline, var(--zterm-panel-border))',
+              }}
             >
               取消
-            </button>
+            </AmbientButton>
           </div>
         )}
       </div>

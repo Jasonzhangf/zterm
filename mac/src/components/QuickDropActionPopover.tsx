@@ -92,10 +92,13 @@ export function QuickDropActionPopover({
         style={{
           width: 420,
           maxWidth: '94vw',
+          maxHeight: '85vh',
+          overflow: 'hidden',
+          boxSizing: 'border-box',
           borderRadius: 10,
-          border: '1px solid rgba(148, 163, 184, 0.34)',
-          background: '#0f172a',
-          color: '#f8fafc',
+          border: '1px solid var(--design-outline-strong, color-mix(in srgb, var(--shell-panelMuted) 36%, transparent))',
+          background: 'var(--design-surface, var(--shell-panelSurface))',
+          color: 'var(--design-text, var(--shell-panelText))',
           padding: 16,
           display: 'flex',
           flexDirection: 'column',
@@ -111,7 +114,7 @@ export function QuickDropActionPopover({
               data-testid="quick-drop-file-summary"
               style={{
                 fontSize: 12,
-                color: '#94a3b8',
+                color: 'var(--design-text-muted, var(--shell-panelMuted))',
                 marginTop: 3,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -154,12 +157,14 @@ export function QuickDropActionPopover({
                 style={{
                   textAlign: 'left',
                   padding: '10px 12px',
-                  borderRadius: 10,
-                  border: '1px solid rgba(148, 163, 184, 0.28)',
+                  borderRadius: 8,
+                  border: action.id === 'open-remote'
+                    ? '1px solid var(--design-outline-strong, var(--shell-panelMuted))'
+                    : '1px solid var(--design-outline, color-mix(in srgb, var(--shell-panelMuted) 28%, transparent))',
                   background: action.id === 'open-remote'
-                    ? 'rgba(59, 130, 246, 0.2)'
-                    : 'rgba(255, 255, 255, 0.05)',
-                  color: '#f8fafc',
+                    ? 'var(--design-selected-strong, var(--shell-panelActive))'
+                    : 'var(--design-surface-raised, var(--shell-panelBg))',
+                  color: 'var(--design-text, var(--shell-panelText))',
                   cursor: busy ? 'wait' : 'pointer',
                   display: 'flex',
                   flexDirection: 'column',
@@ -167,7 +172,7 @@ export function QuickDropActionPopover({
                 }}
               >
                 <span style={{ fontSize: 13, fontWeight: 600 }}>{action.title}</span>
-                <span style={{ fontSize: 11, color: '#cbd5e1', opacity: 0.85 }}>{action.subtitle}</span>
+                <span style={{ fontSize: 11, color: 'var(--design-text-muted, var(--shell-panelMuted))' }}>{action.subtitle}</span>
               </button>
             ))}
             <button
@@ -178,10 +183,10 @@ export function QuickDropActionPopover({
               style={{
                 textAlign: 'left',
                 padding: '10px 12px',
-                borderRadius: 10,
-                border: '1px solid rgba(148, 163, 184, 0.28)',
-                background: 'rgba(255, 255, 255, 0.05)',
-                color: '#f8fafc',
+                borderRadius: 8,
+                border: '1px solid var(--design-outline, color-mix(in srgb, var(--shell-panelMuted) 28%, transparent))',
+                background: 'var(--design-surface-raised, var(--shell-panelBg))',
+                color: 'var(--design-text, var(--shell-panelText))',
                 cursor: busy ? 'wait' : 'pointer',
                 display: 'flex',
                 flexDirection: 'column',
@@ -189,7 +194,7 @@ export function QuickDropActionPopover({
               }}
             >
               <span style={{ fontSize: 13, fontWeight: 600 }}>传到中转站</span>
-              <span style={{ fontSize: 11, color: '#cbd5e1', opacity: 0.85 }}>选择全部设备或指定在线主机，一键上传到中转站</span>
+              <span style={{ fontSize: 11, color: 'var(--design-text-muted, var(--shell-panelMuted))' }}>选择全部设备或指定在线主机，一键上传到中转站</span>
             </button>
           </div>
         )}

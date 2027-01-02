@@ -35,18 +35,22 @@ export function TargetDeviceCapsuleBar({
         gap: 8,
         padding: '10px 12px',
         borderRadius: 8,
-        border: '1px solid #252a30',
-        background: '#1b1f24',
+        boxSizing: 'border-box',
+        minWidth: 0,
+        maxWidth: '100%',
+        overflow: 'hidden',
+        border: '1px solid var(--design-outline, color-mix(in srgb, var(--shell-panelMuted) 28%, transparent))',
+        background: 'var(--design-surface-raised, var(--shell-panelSurface))',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <span style={{ fontSize: 12, color: '#eceef0', fontWeight: 500 }}>{heading}</span>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 }}>
+        <span style={{ fontSize: 12, color: 'var(--design-text, var(--shell-panelText))', fontWeight: 500, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{heading}</span>
         {onCancel ? (
           <button
             type="button"
             data-testid={`${testIdPrefix}-cancel`}
             className="mac-secondary-button"
-            style={{ fontSize: 11, padding: '2px 8px', minHeight: 24 }}
+            style={{ fontSize: 11, padding: '2px 8px', minHeight: 24, flexShrink: 0 }}
             onClick={onCancel}
             disabled={busy}
           >
@@ -54,7 +58,7 @@ export function TargetDeviceCapsuleBar({
           </button>
         ) : null}
       </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, minWidth: 0, maxWidth: '100%' }}>
         {options.map((opt) => {
           const isLast = opt.id.toLowerCase() === lastTarget.toLowerCase();
           return (
@@ -70,14 +74,22 @@ export function TargetDeviceCapsuleBar({
               }}
               style={{
                 minHeight: 32,
+                maxWidth: '100%',
+                minWidth: 0,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
                 padding: '0 12px',
                 borderRadius: 999,
                 fontSize: 12,
                 fontWeight: isLast ? 600 : 500,
                 cursor: busy ? 'wait' : 'pointer',
-                border: isLast ? '1px solid #eceef0' : '1px solid #3b434c',
-                background: isLast ? '#2c3034' : '#14171a',
-                color: '#eceef0',
+                border: isLast
+                  ? '1px solid var(--design-outline-strong, var(--shell-panelMuted))'
+                  : '1px solid var(--design-outline, color-mix(in srgb, var(--shell-panelMuted) 28%, transparent))',
+                background: isLast
+                  ? 'var(--design-selected-strong, var(--shell-panelActive))'
+                  : 'var(--design-surface, var(--shell-panelBg))',
+                color: 'var(--design-text, var(--shell-panelText))',
                 whiteSpace: 'nowrap',
               }}
             >

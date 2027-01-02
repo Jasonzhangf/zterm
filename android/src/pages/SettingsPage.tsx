@@ -257,7 +257,7 @@ if ((field.kind === 'select')) return <div key={field.id} style={field.getDefaul
         <AmbientSelect aria-label={field.ariaLabel} data-testid={field.testId}
           {...(field.getValue ? { value: field.getValue(ctx) } : { defaultValue: field.getDefaultValue?.(ctx) })}
           onChange={(e) => field.onChange(e.currentTarget.value, ctx)}>
-          {field.options.map((o) => <option key={o.id} value={o.id} style={{ background: '#182230', color: '#f3f6fb' }}>{o.label}</option>)}
+          {field.options.map((o) => <option key={o.id} value={o.id} style={{ background: 'var(--zterm-settings-surface)', color: 'var(--zterm-settings-text)' }}>{o.label}</option>)}
         </AmbientSelect>
       </div>;
 if ((field.kind === 'skin-cards')) {
@@ -853,8 +853,8 @@ return undefined;
                   borderRadius: '999px',
                   fontSize: '12px',
                   fontWeight: 600,
-                  color: permissionPendingCount > 0 ? '#fbbf24' : '#4ade80',
-                  background: permissionPendingCount > 0 ? 'rgba(245, 158, 11, 0.16)' : 'rgba(34, 197, 94, 0.16)',
+                  color: permissionPendingCount > 0 ? 'var(--zterm-settings-warning)' : 'var(--zterm-settings-success)',
+                  background: permissionPendingCount > 0 ? 'var(--zterm-settings-warning-soft)' : 'var(--zterm-settings-success-soft)',
                 }}
               >
                 {permissionPendingCount > 0 ? `缺失 ${permissionPendingCount} 项` : '全部已就绪'}

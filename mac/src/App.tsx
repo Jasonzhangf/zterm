@@ -14,8 +14,8 @@ export default function App() {
         style={{
           width: '100vw',
           height: '100vh',
-          background: '#14171a',
-          color: '#eceef0',
+          background: 'var(--shell-panelBg)',
+          color: 'var(--shell-panelText)',
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',

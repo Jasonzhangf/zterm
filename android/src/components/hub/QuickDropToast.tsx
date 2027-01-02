@@ -42,13 +42,14 @@ export function QuickDropToast({ toast, onDismiss }: QuickDropToastProps) {
         display: 'flex',
         alignItems: 'center',
         gap: 10,
-        color: '#eceef0',
-        background: '#1b1f24',
+        color: 'var(--design-text, var(--zterm-panel-text))',
+        background: 'var(--design-surface-raised, var(--zterm-panel-surface))',
         border: toast.tone === 'error'
-          ? '1px solid #ee8178'
+          ? '1px solid var(--design-danger, var(--zterm-settings-danger))'
           : toast.tone === 'success'
-            ? '1px solid #63c79b'
-            : '1px solid #3b434c',
+            ? '1px solid var(--design-success, var(--zterm-settings-success))'
+            : '1px solid var(--design-outline-strong, var(--zterm-panel-border))',
+        boxSizing: 'border-box',
         pointerEvents: hasAction ? 'auto' : 'none',
       }}
     >
@@ -68,9 +69,9 @@ export function QuickDropToast({ toast, onDismiss }: QuickDropToastProps) {
             minHeight: 30,
             padding: '0 10px',
             borderRadius: 6,
-            border: '1px solid #3b434c',
-            background: '#eceef0',
-            color: '#0d0f11',
+            border: '1px solid var(--design-outline-strong, var(--zterm-panel-border))',
+            background: 'var(--design-selected-strong, var(--zterm-panel-active))',
+            color: 'var(--design-text, var(--zterm-panel-text))',
             fontSize: 12,
             fontWeight: 600,
             cursor: 'pointer',

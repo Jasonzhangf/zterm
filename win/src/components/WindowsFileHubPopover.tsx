@@ -44,6 +44,31 @@ function getWindowsHubApi(): WindowsFileHubBridgeApi | undefined {
   return (window as Window & { ztermWindows?: { fileHub?: WindowsFileHubBridgeApi } }).ztermWindows?.fileHub;
 }
 
+const SURFACE_BG = 'var(--design-background, var(--shell-panelBg))';
+const CARD_BG = 'var(--design-surface-raised, var(--shell-panelSurface))';
+const FIELD_BG = 'var(--design-surface, var(--shell-panelBg))';
+const ACTIVE_BG = 'var(--design-selected-strong, var(--shell-panelActive))';
+const BORDER_COLOR = 'var(--design-outline, color-mix(in srgb, var(--shell-panelMuted) 28%, transparent))';
+const BORDER_STRONG = 'var(--design-outline-strong, color-mix(in srgb, var(--shell-panelMuted) 44%, transparent))';
+const TEXT_COLOR = 'var(--design-text, var(--shell-panelText))';
+const MUTED_COLOR = 'var(--design-text-muted, var(--shell-panelMuted))';
+const SUCCESS_COLOR = 'var(--design-success, var(--status-ok))';
+const DANGER_COLOR = 'var(--design-danger, var(--status-err))';
+const NEUTRAL_COLOR = 'var(--design-neutral, var(--shell-panelMuted))';
+
+const secondaryBtnStyle = {
+  minHeight: 28,
+  padding: '0 8px',
+  borderRadius: 6,
+  border: `1px solid ${BORDER_STRONG}`,
+  background: FIELD_BG,
+  color: TEXT_COLOR,
+  fontSize: 11,
+  cursor: 'pointer' as const,
+  whiteSpace: 'nowrap' as const,
+  flexShrink: 0,
+};
+
 export interface WindowsFileHubPopoverProps {
   readonly peerTargets?: readonly WindowsHubTargetOption[];
   readonly onClose?: () => void;
@@ -190,8 +215,10 @@ export function WindowsFileHubPopover({
       style={{
         width: '100%',
         height: '100%',
-        background: '#14171a',
-        color: '#eceef0',
+        maxWidth: '100%',
+        overflow: 'hidden',
+        background: SURFACE_BG,
+        color: TEXT_COLOR,
         display: 'flex',
         flexDirection: 'column',
         gap: 10,
@@ -200,21 +227,21 @@ export function WindowsFileHubPopover({
         fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, minWidth: 0 }}>
         <h3 style={{ margin: 0, fontSize: 15, fontWeight: 650 }}>中转站</h3>
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
           <button
             type="button"
             disabled={busy}
             onClick={() => void refresh()}
-            style={{ minHeight: 28, padding: '0 8px', borderRadius: 6, border: '1px solid #3b434c', background: '#1b1f24', color: '#eceef0', fontSize: 12, cursor: 'pointer' }}
+            style={secondaryBtnStyle}
           >
             刷新
           </button>
           <button
             type="button"
             onClick={() => (onClose ? onClose() : window.close())}
-            style={{ minHeight: 28, padding: '0 8px', borderRadius: 6, border: '1px solid #3b434c', background: '#1b1f24', color: '#eceef0', fontSize: 12, cursor: 'pointer' }}
+            style={secondaryBtnStyle}
           >
             关闭
           </button>
@@ -230,28 +257,30 @@ export function WindowsFileHubPopover({
             gap: 6,
             padding: '8px 10px',
             borderRadius: 7,
-            background: '#1b1f24',
-            border: '1px solid #252a30',
+            background: CARD_BG,
+            border: `1px solid ${BORDER_COLOR}`,
+            minWidth: 0,
+            boxSizing: 'border-box',
           }}
         >
-          <div style={{ fontSize: 11, fontWeight: 600, color: '#63c79b' }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: SUCCESS_COLOR }}>
             刚刚直传到达 ({recentInbox.length})
           </div>
           {recentInbox.slice(0, 3).map((entry) => (
-            <div key={`${entry.localPath}-${entry.arrivedAtMs}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 12 }}>
+            <div key={`${entry.localPath}-${entry.arrivedAtMs}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 12, minWidth: 0 }}>
               <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.fileName}</span>
               <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
                 <button
                   type="button"
                   onClick={() => void api?.openPath?.(entry.localPath)}
-                  style={{ minHeight: 24, padding: '0 6px', borderRadius: 6, border: '1px solid #3b434c', background: '#14171a', color: '#eceef0', fontSize: 11, cursor: 'pointer' }}
+                  style={{ ...secondaryBtnStyle, minHeight: 24, padding: '0 6px' }}
                 >
                   打开
                 </button>
                 <button
                   type="button"
                   onClick={() => void api?.revealPath?.(entry.localPath)}
-                  style={{ minHeight: 24, padding: '0 6px', borderRadius: 6, border: '1px solid #3b434c', background: '#14171a', color: '#eceef0', fontSize: 11, cursor: 'pointer' }}
+                  style={{ ...secondaryBtnStyle, minHeight: 24, padding: '0 6px' }}
                 >
                   显示
                 </button>
@@ -277,11 +306,12 @@ export function WindowsFileHubPopover({
           if (dropped.length > 0) setPendingPaths(dropped);
         }}
         style={{
-          border: `1px solid ${dragOver ? '#eceef0' : '#252a30'}`,
+          border: `1px solid ${dragOver ? BORDER_STRONG : BORDER_COLOR}`,
           borderRadius: 7,
           padding: 10,
-          background: dragOver ? '#2c3034' : '#1b1f24',
+          background: dragOver ? ACTIVE_BG : CARD_BG,
           textAlign: 'center',
+          boxSizing: 'border-box',
         }}
       >
         <button
@@ -293,9 +323,9 @@ export function WindowsFileHubPopover({
             minHeight: 34,
             padding: '0 14px',
             borderRadius: 6,
-            border: '1px solid #eceef0',
-            background: '#eceef0',
-            color: '#0d0f11',
+            border: `1px solid ${BORDER_STRONG}`,
+            background: ACTIVE_BG,
+            color: TEXT_COLOR,
             fontSize: 13,
             fontWeight: 600,
             cursor: 'pointer',
@@ -303,7 +333,7 @@ export function WindowsFileHubPopover({
         >
           选择文件发送
         </button>
-        <div style={{ fontSize: 11, color: '#9aa1aa', marginTop: 6 }}>
+        <div style={{ fontSize: 11, color: MUTED_COLOR, marginTop: 6 }}>
           拖入文件或点击选择，点一下目标立即发送
         </div>
       </div>
@@ -317,21 +347,23 @@ export function WindowsFileHubPopover({
             gap: 8,
             padding: '10px 12px',
             borderRadius: 7,
-            background: '#1b1f24',
-            border: '1px solid #252a30',
+            background: CARD_BG,
+            border: `1px solid ${BORDER_COLOR}`,
+            minWidth: 0,
+            boxSizing: 'border-box',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
-            <span>已选 {pendingPaths.length} 个文件，点一下发送</span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 12, minWidth: 0 }}>
+            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>已选 {pendingPaths.length} 个文件，点一下发送</span>
             <button
               type="button"
               onClick={() => setPendingPaths([])}
-              style={{ minHeight: 24, padding: '0 8px', borderRadius: 6, border: '1px solid #3b434c', background: '#14171a', color: '#eceef0', fontSize: 11, cursor: 'pointer' }}
+              style={{ ...secondaryBtnStyle, minHeight: 24 }}
             >
               取消
             </button>
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, minWidth: 0, maxWidth: '100%' }}>
             {targets.map((target) => {
               const isHub = Boolean(target.isHub);
               return (
@@ -343,17 +375,21 @@ export function WindowsFileHubPopover({
                   onClick={() => void handleSendToTarget(target)}
                   style={{
                     minHeight: 32,
+                    maxWidth: '100%',
+                    minWidth: 0,
+                    overflow: 'hidden',
                     padding: '0 12px',
                     borderRadius: 999,
-                    border: '1px solid #3b434c',
-                    background: '#14171a',
-                    color: '#eceef0',
+                    border: `1px solid ${BORDER_STRONG}`,
+                    background: FIELD_BG,
+                    color: TEXT_COLOR,
                     fontSize: 12,
                     fontWeight: 600,
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 6,
                     cursor: 'pointer',
+                    whiteSpace: 'nowrap',
                   }}
                 >
                   {isHub ? null : (
@@ -362,13 +398,14 @@ export function WindowsFileHubPopover({
                         width: 7,
                         height: 7,
                         borderRadius: 999,
-                        background: target.online ? '#63c79b' : '#858d96',
+                        flexShrink: 0,
+                        background: target.online ? SUCCESS_COLOR : NEUTRAL_COLOR,
                       }}
                     />
                   )}
-                  <span>{target.label}</span>
-                  {isHub ? <span style={{ fontSize: 11, color: '#9aa1aa', fontWeight: 500 }}>对方自拉</span> : null}
-                  {!isHub && !target.online ? <span style={{ fontSize: 11, color: '#9aa1aa', fontWeight: 500 }}>离线</span> : null}
+                  <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{target.label}</span>
+                  {isHub ? <span style={{ fontSize: 11, color: MUTED_COLOR, fontWeight: 500, flexShrink: 0 }}>对方自拉</span> : null}
+                  {!isHub && !target.online ? <span style={{ fontSize: 11, color: MUTED_COLOR, fontWeight: 500, flexShrink: 0 }}>离线</span> : null}
                 </button>
               );
             })}
@@ -377,19 +414,19 @@ export function WindowsFileHubPopover({
       ) : null}
 
       {statusText ? (
-        <div data-testid="windows-hub-status" style={{ fontSize: 12, color: '#63c79b', padding: '4px 8px', borderRadius: 6, background: '#1b1f24', border: '1px solid #252a30' }}>
+        <div data-testid="windows-hub-status" style={{ fontSize: 12, color: SUCCESS_COLOR, padding: '4px 8px', borderRadius: 6, background: CARD_BG, border: `1px solid ${BORDER_COLOR}`, wordBreak: 'break-word' }}>
           {statusText}
         </div>
       ) : null}
       {errorText ? (
-        <div data-testid="windows-hub-error" style={{ fontSize: 12, color: '#ee8178', padding: '4px 8px', borderRadius: 6, background: '#1b1f24', border: '1px solid #252a30' }}>
+        <div data-testid="windows-hub-error" style={{ fontSize: 12, color: DANGER_COLOR, padding: '4px 8px', borderRadius: 6, background: CARD_BG, border: `1px solid ${BORDER_COLOR}`, wordBreak: 'break-word' }}>
           {errorText}
         </div>
       ) : null}
 
-      <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, minHeight: 80 }}>
+      <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', display: 'flex', flexDirection: 'column', gap: 6, minHeight: 80, minWidth: 0 }}>
         {items.length === 0 ? (
-          <div style={{ fontSize: 12, color: '#9aa1aa', textAlign: 'center', padding: 18 }}>
+          <div style={{ fontSize: 12, color: MUTED_COLOR, textAlign: 'center', padding: 18 }}>
             暂无中转站文件
           </div>
         ) : items.map((item) => (
@@ -399,25 +436,27 @@ export function WindowsFileHubPopover({
             style={{
               padding: '8px 10px',
               borderRadius: 7,
-              background: '#1b1f24',
-              border: '1px solid #252a30',
+              background: CARD_BG,
+              border: `1px solid ${BORDER_COLOR}`,
               display: 'flex',
               flexDirection: 'column',
               gap: 6,
+              minWidth: 0,
+              boxSizing: 'border-box',
             }}
           >
             <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {item.fileName}
             </div>
-            <div style={{ fontSize: 11, color: '#9aa1aa' }}>
+            <div style={{ fontSize: 11, color: MUTED_COLOR, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {`${formatFileHubBytes(item.bytes)} · ${item.sourceDevice} · ${formatFileHubShortTime(item.createdAt)}`}
             </div>
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void handlePull(item, true)}
-                style={{ minHeight: 26, padding: '0 8px', borderRadius: 6, border: '1px solid #3b434c', background: '#14171a', color: '#eceef0', fontSize: 11, cursor: 'pointer' }}
+                style={{ ...secondaryBtnStyle, minHeight: 26, background: ACTIVE_BG }}
               >
                 拉取并打开
               </button>
@@ -425,7 +464,7 @@ export function WindowsFileHubPopover({
                 type="button"
                 disabled={busy}
                 onClick={() => void handlePull(item, false)}
-                style={{ minHeight: 26, padding: '0 8px', borderRadius: 6, border: '1px solid #3b434c', background: '#14171a', color: '#eceef0', fontSize: 11, cursor: 'pointer' }}
+                style={{ ...secondaryBtnStyle, minHeight: 26 }}
               >
                 仅拉取
               </button>
@@ -433,7 +472,7 @@ export function WindowsFileHubPopover({
                 type="button"
                 disabled={busy}
                 onClick={() => void handleDelete(item)}
-                style={{ minHeight: 26, padding: '0 8px', borderRadius: 6, border: '1px solid #3b434c', background: '#14171a', color: '#ee8178', fontSize: 11, cursor: 'pointer' }}
+                style={{ ...secondaryBtnStyle, minHeight: 26, color: DANGER_COLOR }}
               >
                 删除
               </button>
