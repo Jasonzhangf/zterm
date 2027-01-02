@@ -3335,14 +3335,14 @@
         "src/modules/monitor/manifest.ts",
         "src/modules/monitor/index.ts",
         "src/lib/monitor-probe/monitor-types.ts",
-        "src/lib/monitor-probe/mock-monitor-probe.ts",
+        "src/lib/monitor-probe/live-monitor-probe.ts",
         "src/lib/monitor-probe/index.ts"
       ],
       "allowed_paths": [
         "src/modules/monitor/manifest.ts",
         "src/modules/monitor/index.ts",
         "src/lib/monitor-probe/monitor-types.ts",
-        "src/lib/monitor-probe/mock-monitor-probe.ts",
+        "src/lib/monitor-probe/live-monitor-probe.ts",
         "src/lib/monitor-probe/index.ts",
         "src/lib/monitor-probe/monitor-probe.test.ts",
         "src/lib/domain-zero-coupling-truth.test.ts",

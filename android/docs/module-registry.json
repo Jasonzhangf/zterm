@@ -2967,7 +2967,7 @@
       "level": 1,
       "parent_module_id": "client.runtime",
       "owner_feature": "client.domain_monitor",
-      "responsibility": "Own the Layer-1 infrastructure health probe port (MonitorProbePort), RCC/Router/VPS snapshot schemas, and deterministic MockMonitorProbeAdapter for mock-first phased delivery.",
+      "responsibility": "Own the Layer-1 infrastructure health probe port (MonitorProbePort), RCC/Router/VPS snapshot schemas, and LiveMonitorProbeAdapter.",
       "owned_resources": [
         "resource.client_monitor_probe"
       ],

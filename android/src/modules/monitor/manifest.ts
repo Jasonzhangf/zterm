@@ -1,5 +1,5 @@
 import {
-  createMockMonitorProbeAdapter,
+  createLiveMonitorProbeAdapter,
   type InfraHealthSnapshot,
   type MonitorNodeCategory,
   type MonitorPingDiagnosticResult,
@@ -13,7 +13,7 @@ import {
   type ShellModuleConfig,
   type StageComponentType,
 } from '../../lib/shell-skeleton';
-import { MockMonitorCornerPanel, MockMonitorStage } from './MockMonitorViews';
+import { MonitorCornerPanel, MonitorStage } from './MonitorViews';
 
 export type MonitorViewMode = 'cards-overview' | 'webui-embed';
 
@@ -105,7 +105,21 @@ export class MonitorContractOperator extends BaseModuleOperator<
     const resolvedProbe =
       probe ??
       (context.services?.monitorProbe as MonitorProbePort | undefined) ??
-      createMockMonitorProbeAdapter();
+      createLiveMonitorProbeAdapter({
+        getConfig: () => ({
+          rccHealthUrl: undefined,
+          routerNodes: [],
+          vpsNodes: [],
+          enableCrossModuleAlertBadge: false,
+          pollIntervalSec: 0,
+        }),
+        getRelaySnapshot: () => ({
+          relayConfigured: false,
+          onlineDeviceCount: 0,
+          totalDeviceCount: 0,
+          avgRttMs: 0,
+        }),
+      });
 
     super({
       operatorId: 'operator.monitor',
@@ -250,7 +264,7 @@ export function createMonitorShellModuleConfig(
       },
     },
     createOperator: (context) => new MonitorContractOperator(context, overrides.probe),
-    StageComponent: overrides.StageComponent ?? MockMonitorStage,
-    CornerPanelComponent: overrides.CornerPanelComponent ?? MockMonitorCornerPanel,
+    StageComponent: overrides.StageComponent ?? MonitorStage,
+    CornerPanelComponent: overrides.CornerPanelComponent ?? MonitorCornerPanel,
   });
 }

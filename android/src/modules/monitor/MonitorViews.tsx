@@ -14,7 +14,7 @@ function healthColor(level: 'healthy' | 'degraded' | 'critical' | 'unknown'): st
 return (level === 'healthy') ? ('#38d47d') : (level === 'degraded') ? ('#f5a623') : (level === 'critical') ? ('#ff6b7a') : ('#98a2b3');
 }
 
-export function MockMonitorStage({
+export function MonitorStage({
   projection,
   dispatchIntent,
   onOpenLogin,
@@ -32,7 +32,7 @@ const activeTarget = targets.find((t) => t.id === selectedWebUiId) ?? targets[0]
 
 return (
   <div
-    data-testid="mock-monitor-stage"
+    data-testid="monitor-stage"
     style={{
       width: '100%',
       height: '100%',
@@ -139,7 +139,7 @@ return (
 );
 }
 return <div
-      data-testid="mock-monitor-stage"
+      data-testid="monitor-stage"
       style={{
         width: '100%',
         height: '100%',
@@ -394,7 +394,7 @@ return <div
     </div>;
 }
 
-export function MockMonitorCornerPanel({
+export function MonitorCornerPanel({
   slot,
   projection,
   dispatchIntent,
