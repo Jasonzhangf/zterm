@@ -331,3 +331,42 @@ it('syncHostGroupRemovalInWorkspaceLayout drops removed pane, advances focus to 
   );
   expect(added).toBe(layoutState);
 });
+
+it('merges same-host windows into one stable Atlas group with identical signature across activePaneId switches after clearing solo', () => {
+  const hosts = [
+    {
+      id: 'mac-host',
+      name: 'Mac Studio',
+      bridgeHost: '192.168.0.3',
+      bridgePort: 3333,
+      daemonHostId: 'mac-studio',
+      sessionName: 'main',
+      authToken: '',
+      createdAt: 1,
+    },
+  ] as unknown as Host[];
+
+  const mergedA = workspaceComposition({
+    activePaneId: 'p1',
+    quadLayout: 'bottom',
+    panes: [
+      { id: 'p1', size: 0.5, activeTabId: 't1', tabs: [{ id: 't1', sessionId: 's1', content: { kind: 'stream', connectionRef: 'mac-host', targetRef: 'app-window:10:101' } }] },
+      { id: 'p2', size: 0.5, activeTabId: 't2', tabs: [{ id: 't2', sessionId: 's2', content: { kind: 'stream', connectionRef: 'mac-host', targetRef: 'app-window:20:202' } }] },
+    ],
+  }, hosts);
+  const mergedB = workspaceComposition({
+    activePaneId: 'p2',
+    quadLayout: 'bottom',
+    panes: [
+      { id: 'p1', size: 0.5, activeTabId: 't1', tabs: [{ id: 't1', sessionId: 's1', content: { kind: 'stream', connectionRef: 'mac-host', targetRef: 'app-window:10:101' } }] },
+      { id: 'p2', size: 0.5, activeTabId: 't2', tabs: [{ id: 't2', sessionId: 's2', content: { kind: 'stream', connectionRef: 'mac-host', targetRef: 'app-window:20:202' } }] },
+    ],
+  }, hosts);
+
+  expect(mergedA.error).toBeUndefined();
+  expect(mergedA.groups).toHaveLength(1);
+  expect(mergedA.groups[0]!.members).toHaveLength(2);
+  expect(mergedA.groups[0]!.primary).toBe('p1');
+  expect(mergedB.groups[0]!.primary).toBe('p2');
+  expect(mergedA.signature).toBe(mergedB.signature);
+});

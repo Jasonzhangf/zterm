@@ -11,6 +11,8 @@ import {
   isSessionOpenRuntimeEntry,
   pushAccountRemoteWindowShortcuts,
   resolveAndroidStageAspectRatio,
+  resolvePanelActiveTab,
+  resolvePanelContent,
   sessionSemanticOwnersMatch,
   writeSavedVirtualDisplayDimensions,
   type SyncedRemoteWindowShortcutItem } from '@zterm/shared';
@@ -1185,6 +1187,26 @@ ensureTerminalPageVisible();
             if ((tuiSession && (tuiSession.state === 'closed' || tuiSession.state === 'disconnected' || tuiSession.state === 'error'))) reconnectSession(tuiSession.id);
     }
   }, homeSavedConnections, { directCommit: true });
+  const workspacePageHasRemoteStream = (page: typeof activePage) =>
+    page.layout.panes.some((pane) => {
+      const content = resolvePanelContent(pane, { fallbackToFirst: false });
+      return Boolean(content && content.kind !== 'tui');
+    });
+  const [retainedWorkspaceIds, setRetainedWorkspaceIds] = useState<string[]>(() => (
+    workspacePageHasRemoteStream(activePage) ? [activePage.id] : []
+  ));
+  const [pageLiveKeys, setPageLiveKeys] = useState<Record<string, string>>(() => ({ [activePage.id]: 'initial' }));
+  useEffect(() => {
+    const streamPageIds = new Set(book.pages.filter(workspacePageHasRemoteStream).map((p) => p.id));
+    setRetainedWorkspaceIds((prev) => {
+      const keptPrev = prev.filter((id) => id !== activePage.id && streamPageIds.has(id));
+      const next = (streamPageIds.has(activePage.id) ? [activePage.id, ...keptPrev] : keptPrev).slice(0, 4);
+      return next.length === prev.length && next.every((id, i) => id === prev[i]) ? prev : next;
+    });
+  }, [activePage.id, book.pages]);
+  useEffect(() => {
+    setPageLiveKeys((prev) => (prev[activePage.id] === liveKey ? prev : { ...prev, [activePage.id]: liveKey }));
+  }, [activePage.id, liveKey]);
   const workspaceTuiAutoConnectedRef = useRef<Set<string>>(new Set());
   useEffect(() => (!activePage?.layout) ? (() => {
       workspaceTuiAutoConnectedRef.current.clear();
@@ -1222,7 +1244,7 @@ for (const key of workspaceTuiAutoConnectedRef.current) if ((!activeKeys.has(key
     const hostContents = (host: Host) => {
       const targetHostKey = resolveCanonicalMachineGroupKey(host.id, homeSavedConnections);
       return otherPanes.flatMap((pane) => {
-const content = pane.tabs.find((tab) => tab.id === pane.activeTabId)?.content;
+const content = resolvePanelContent(pane, { fallbackToFirst: false });
 if ((!content || content.kind === 'tui')) return []; if ((resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections) !== targetHostKey)) return []; return [content];
 });
     };
@@ -1253,31 +1275,42 @@ if ((!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.
   const host = session && workspaceStreamHost(homeSavedConnections, session);
     if ((!host)) throw new Error(`Workspace stream session ${sessionId} is no longer available`);
   {
-        if ((options?.routingMode === 'merge-multi-app' && editor?.layout)) {
-    const targetHostKey = resolveCanonicalMachineGroupKey(host.id, homeSavedConnections);
-    let unwrappedAny = false;
-          const nextPanes = editor.layout.panes.map((pane) => (pane.id === editor.pane) ? (pane) : (() => {
-    const nextTabs = pane.tabs.map((tab) => {
-    const content = tab.content;
-        if ((!content || content.kind === 'tui' || !content.adaptedAppRef)) return tab;
-    if ((resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections) !== targetHostKey)) return tab;
-    unwrappedAny = true;
-    return {
-                ...tab,
-                content: {
-                  kind: content.kind,
-                  connectionRef: content.connectionRef,
-                  targetRef: content.adaptedAppRef,
-                  ...(content.adaptedAppBundleId ? { appBundleId: content.adaptedAppBundleId } : {}),
-                  ...(content.adaptedAppOwnerName ? { ownerName: content.adaptedAppOwnerName } : {}),
-                  ...(content.adaptedAppTitle ? { title: content.adaptedAppTitle } : {}) } };
-    });
-    return { ...pane, tabs: nextTabs };
-    })());
-        if ((unwrappedAny)) edit('change', { layout: { ...editor.layout, panes: nextPanes } });
+    if ((options?.routingMode === 'merge-multi-app' && editor?.layout)) {
+      const targetHostKey = resolveCanonicalMachineGroupKey(host.id, homeSavedConnections);
+      let updatedAny = false;
+      const nextPanes = editor.layout.panes.map((pane) => (pane.id === editor.pane) ? (pane) : (() => {
+        const nextTabs = pane.tabs.map((tab) => {
+          const content = tab.content;
+          if (!content || content.kind === 'tui') return tab;
+          if (resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections) !== targetHostKey) return tab;
+          const isDisplayRef = /^(?:app-window:0:display:|display:)/.test(content.targetRef);
+          const shouldUnwrap = Boolean(content.adaptedAppRef);
+          const shouldClearSolo = !isDisplayRef && content.streamIsolation === 'solo';
+          if (!shouldUnwrap && !shouldClearSolo) return tab;
+          updatedAny = true;
+          if (shouldUnwrap) {
+            return {
+              ...tab,
+              content: {
+                kind: content.kind,
+                connectionRef: content.connectionRef,
+                targetRef: content.adaptedAppRef!,
+                ...(content.adaptedAppBundleId ? { appBundleId: content.adaptedAppBundleId } : {}),
+                ...(content.adaptedAppOwnerName ? { ownerName: content.adaptedAppOwnerName } : {}),
+                ...(content.adaptedAppTitle ? { title: content.adaptedAppTitle } : {}),
+              },
+            };
+          }
+          const { streamIsolation: _clearedSolo, ...restContent } = content;
+          return { ...tab, content: restContent };
+        });
+        return { ...pane, tabs: nextTabs };
+      })());
+      if (updatedAny) edit('change', { layout: { ...editor.layout, panes: nextPanes } });
     }
+    const existingHostAppCount = workspaceExistingHostApps.hostAppCount(host);
     const baseSelection = workspaceStreamSelection(host.id, target, kind, {
-          streamIsolation: options?.routingMode === 'direct-solo-app' || options?.launchAsFloating || options?.openInFloatingWindow ? 'solo' : undefined,
+          streamIsolation: options?.launchAsFloating || options?.openInFloatingWindow || (options?.routingMode === 'direct-solo-app' && existingHostAppCount > 0) ? 'solo' : undefined,
           virtualDisplaySizeMode: options?.virtualDisplaySizeMode });
     const selection = options?.explicitVirtualSize
       ? { ...baseSelection, explicitVirtualSize: true as const }
@@ -1396,26 +1429,36 @@ flowLabel3: for (const item of items) {
 if ((workspacePickerOriginRef.current !== origin)) return;
 return (async () => {
 if ((hostsToUnwrap.size > 0 && editor?.layout)) {
-  let unwrappedAny = false;
-        const nextPanes = editor.layout.panes.map((pane) => {
-          const nextTabs = pane.tabs.map((tab) => {
-  const content = tab.content;
-    if ((!content || content.kind === 'tui' || !content.adaptedAppRef)) return tab;
-  if ((!hostsToUnwrap.has(resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections)))) return tab;
-  unwrappedAny = true;
-  return {
-              ...tab,
-              content: {
-                kind: content.kind,
-                connectionRef: content.connectionRef,
-                targetRef: content.adaptedAppRef,
-                ...(content.adaptedAppBundleId ? { appBundleId: content.adaptedAppBundleId } : {}),
-                ...(content.adaptedAppOwnerName ? { ownerName: content.adaptedAppOwnerName } : {}),
-                ...(content.adaptedAppTitle ? { title: content.adaptedAppTitle } : {}) } };
+  let updatedAny = false;
+  const nextPanes = editor.layout.panes.map((pane) => {
+    const nextTabs = pane.tabs.map((tab) => {
+      const content = tab.content;
+      if (!content || content.kind === 'tui') return tab;
+      if (!hostsToUnwrap.has(resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections))) return tab;
+      const isDisplayRef = /^(?:app-window:0:display:|display:)/.test(content.targetRef);
+      const shouldUnwrap = Boolean(content.adaptedAppRef);
+      const shouldClearSolo = !isDisplayRef && content.streamIsolation === 'solo';
+      if (!shouldUnwrap && !shouldClearSolo) return tab;
+      updatedAny = true;
+      if (shouldUnwrap) {
+        return {
+          ...tab,
+          content: {
+            kind: content.kind,
+            connectionRef: content.connectionRef,
+            targetRef: content.adaptedAppRef!,
+            ...(content.adaptedAppBundleId ? { appBundleId: content.adaptedAppBundleId } : {}),
+            ...(content.adaptedAppOwnerName ? { ownerName: content.adaptedAppOwnerName } : {}),
+            ...(content.adaptedAppTitle ? { title: content.adaptedAppTitle } : {}),
+          },
+        };
+      }
+      const { streamIsolation: _clearedSolo, ...restContent } = content;
+      return { ...tab, content: restContent };
+    });
+    return { ...pane, tabs: nextTabs };
   });
-          return { ...pane, tabs: nextTabs };
-        });
-    if ((unwrappedAny)) edit('change', { layout: { ...editor.layout, panes: nextPanes } });
+  if (updatedAny) edit('change', { layout: { ...editor.layout, panes: nextPanes } });
 }
 edit('bind-batch', {
       contents,
@@ -1588,7 +1631,7 @@ workspacePickerOriginRef.current = null;
       ...book.pages.filter((page) => page.id !== activePage.id),
     ];
     return orderedPages.flatMap((page) => page.layout.panes.flatMap((pane) => {
-      const tab = pane.tabs.find((item) => item.id === pane.activeTabId);
+      const tab = resolvePanelActiveTab(pane, { fallbackToFirst: false });
       const content = tab?.content;
       const session = tab?.sessionId ? terminalSessions.find((item) => item.id === tab.sessionId) ?? null : null;
       const title = content && content.kind !== 'tui'
@@ -2152,7 +2195,7 @@ workspacePickerOriginRef.current = null;
         }
       }}
     >
-      <div style={{ width: '100%', height: '100%', overflow: 'hidden' }}>
+      <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
         {pageState.kind === 'connections' && !workspacePickerOpen && (
           <main className="workspace-empty" data-testid="workspace-home">
             <h1>ZTerm</h1>
@@ -2452,15 +2495,31 @@ if ((!origin)) return;
               />
               </div>
             </> : null} />}
-          {[undefined, ...(editor?.attempt ? [editor.attempt] : [])].map(candidate => (
-          <div key={(candidate ? editor?.newTab ?? activePage.id : activePage.id) + '/' + (candidate?.id ?? liveKey)}
-            style={candidate ? { position: 'absolute', inset: 0, opacity: 0.01, zIndex: 0, pointerEvents: 'none' } : { height: '100%' }}
-            aria-hidden={Boolean(editor)} inert={Boolean(editor)}>
+          {[
+            ...book.pages
+              .filter((p) => p.id === activePage.id || retainedWorkspaceIds.includes(p.id))
+              .map((p) => ({ page: p, candidate: undefined as typeof editor extends { attempt?: infer A } ? A : never })),
+            ...(editor?.attempt ? [{ page: activePage, candidate: editor.attempt }] : []),
+          ].map(({ page: entryPage, candidate }) => {
+          const isHiddenTab = !candidate && entryPage.id !== activePage.id;
+          const entryKey = (candidate ? editor?.newTab ?? entryPage.id : entryPage.id)
+            + '/'
+            + (candidate?.id ?? (entryPage.id === activePage.id ? liveKey : (pageLiveKeys[entryPage.id] ?? 'initial')));
+          return (
+          <div key={entryKey}
+            data-workspace-tab-hidden={isHiddenTab ? 'true' : undefined}
+            style={candidate
+              ? { position: 'absolute', inset: 0, opacity: 0.01, zIndex: 0, pointerEvents: 'none' }
+              : isHiddenTab
+                ? { position: 'absolute', inset: 0, opacity: 0.001, zIndex: -1, pointerEvents: 'none', contain: 'strict' }
+                : { height: '100%' }}
+            aria-hidden={Boolean(editor) || isHiddenTab} inert={Boolean(editor) || isHiddenTab}>
           <TerminalPage
+            workspaceTabHidden={isHiddenTab}
             workspaceEditing={Boolean(editor)}
             workspaceCandidate={Boolean(candidate)}
             workspaceCandidateGroupIds={candidate ? candidate.candidateGroupIds : undefined}
-            workspaceGroupRevisions={candidate ? undefined : groupRevisions}
+            workspaceGroupRevisions={candidate || isHiddenTab ? undefined : groupRevisions}
             onWorkspacePrepared={candidate ? (group, control) => edit('prepared', { attempt: candidate.id, group, control }) : undefined}
             onWorkspaceReady={candidate ? group => edit('ready', { attempt: candidate.id, group }) : undefined}
             onWorkspaceFailure={candidate ? (error, conflict) => edit('failed', { attempt: candidate.id, error, conflict }) : undefined}
@@ -2473,22 +2532,22 @@ if ((!origin)) return;
             onWorkspaceClose={handleCloseWorkspace}
             onWorkspaceExit={editor ? undefined : exitWorkspace}
             onWorkspaceStreamPlaying={candidate ? undefined : workspaceBook.confirmTarget}
-            workspaceId={candidate ? editor?.newTab ?? activePage.id : activePage.id}
-            workspaceLayout={candidate?.layout ?? activePage.layout}
+            workspaceId={candidate ? editor?.newTab ?? entryPage.id : entryPage.id}
+            workspaceLayout={candidate?.layout ?? entryPage.layout}
             workspaceTabs={workspaceTabs}
-            onWorkspaceLayoutChange={changeLayout}
+            onWorkspaceLayoutChange={isHiddenTab ? undefined : changeLayout}
             onWorkspaceSelect={selectWorkspace}
             onWorkspaceAdd={addWorkspace}
             onAddWorkspaceContent={openWorkspacePicker}
             floatingWindowActive={floatingEntity.mode !== 'closed'}
-            floatingPaneId={activeFloatingCandidate && activeFloatingCandidate.workspaceId === activePage.id ? activeFloatingCandidate.paneId : null}
-            floatingInputActive={floatingInputActive}
+            floatingPaneId={activeFloatingCandidate && activeFloatingCandidate.workspaceId === entryPage.id ? activeFloatingCandidate.paneId : null}
+            floatingInputActive={floatingInputActive && !isHiddenTab}
             onFocusWorkspace={handleFocusWorkspace}
             onToggleFloatingWindow={handleToggleTopBarFloating}
-            onDetachPaneToFloating={(paneId) => detachPaneToFloating(activePage.id, paneId)}
+            onDetachPaneToFloating={(paneId) => detachPaneToFloating(entryPage.id, paneId)}
             onUploadScreenshotToFileHub={handleUploadScreenshotFileToHub}
             onOpenFileHubForPane={handleOpenFileHubForPane}
-            pipBlocked={Boolean(editor || pickerMode || appDialog || permissionChecklist.isOpen || availableManifest || readyUpdatePromptVisible)}
+            pipBlocked={isHiddenTab || Boolean(editor || pickerMode || appDialog || permissionChecklist.isOpen || availableManifest || readyUpdatePromptVisible)}
             appForegroundActive={appForegroundActive}
             sessions={terminalSessions}
             sessionGroups={sessionGroups}
@@ -2514,7 +2573,7 @@ if ((!origin)) return;
             serverIdentityAliasInputs={homeSavedConnections}
             sessionPickerDebugMode={pickerMode}
             pendingPaneAttachIntent={pendingPaneAttachIntent}
-            onStreamPlaying={handleStreamPlaying}
+            onStreamPlaying={isHiddenTab ? undefined : handleStreamPlaying}
             onPaneAttachIntentApplied={(intent) => {
               setPendingPaneAttachIntent((current) => (
                 current
@@ -2529,12 +2588,12 @@ if ((!origin)) return;
             onTerminalInput={sendFocusedTerminalInput}
             onTerminalViewportChange={handleTerminalViewportChange}
             onTerminalWidthModeChange={handleTerminalWidthModeChange}
-            onLiveSessionIdsChange={setLiveSessionIds}
-            onActiveBodySubscriptionSuppressedChange={setActiveBodySubscriptionSuppressed}
+            onLiveSessionIdsChange={isHiddenTab ? undefined : setLiveSessionIds}
+            onActiveBodySubscriptionSuppressedChange={isHiddenTab ? undefined : setActiveBodySubscriptionSuppressed}
             inputResetEpochBySession={inputResetEpochBySession}
             followResetEpoch={followResetEpoch}
-            onImagePaste={sendImagePaste}
-            onFileAttach={sendFileAttach}
+            onImagePaste={isHiddenTab ? undefined : sendImagePaste}
+            onFileAttach={isHiddenTab ? undefined : sendFileAttach}
             onOpenSettings={handleOpenSettingsPage}
             onOpenMonitor={onOpenMonitor}
             onOpenFileHub={() => setFileHubOpen(true)}
@@ -2620,7 +2679,9 @@ if ((!origin)) return;
             shortcutFrequencyMap={shortcutFrequencyMap}
             onShortcutUse={handleShortcutUse}
           />
-          </div>))}
+          </div>
+          );
+          })}
           </>
           )}
         {detachedCrossTabStreamActive && activeFloatingCandidate?.content && activeFloatingCandidate.content.kind !== 'tui' ? (

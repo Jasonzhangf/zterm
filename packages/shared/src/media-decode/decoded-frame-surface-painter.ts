@@ -25,6 +25,9 @@ export interface DecodedCanvasConsumerOptions {
   readonly preferGpu?: boolean;
   readonly eventDriven?: boolean;
   readonly minIntervalMs?: number;
+  readonly fitToClientBox?: boolean;
+  readonly maxPixelDimension?: number;
+  readonly pauseWhenDocumentHidden?: boolean;
   readonly onFrameAvailability?: (hasFrame: boolean) => void;
   readonly onAspect?: (aspect: number) => void;
   readonly fallbackProvider?: () => LegacyFallbackDrawableSource | null;
@@ -51,12 +54,47 @@ function nowMs(): number {
     : Date.now();
 }
 
+export function resolveConsumerBackingSize(
+  cropW: number,
+  cropH: number,
+  canvas: HTMLCanvasElement,
+  options: { readonly fitToClientBox?: boolean; readonly maxPixelDimension?: number },
+): { width: number; height: number } {
+  const srcW = Math.max(1, Math.round(cropW));
+  const srcH = Math.max(1, Math.round(cropH));
+  let destW = srcW;
+  let destH = srcH;
+  if (options.fitToClientBox && canvas.clientWidth > 0 && canvas.clientHeight > 0) {
+    const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio : 1;
+    const dpr = Math.min(2, Math.max(1, Number.isFinite(rawDpr) ? rawDpr : 1));
+    const boxW = canvas.clientWidth * dpr;
+    const boxH = canvas.clientHeight * dpr;
+    const fitScale = Math.min(1, boxW / srcW, boxH / srcH);
+    destW = srcW * fitScale;
+    destH = srcH * fitScale;
+  }
+  const cap = options.maxPixelDimension;
+  if (typeof cap === 'number' && Number.isFinite(cap) && cap > 0) {
+    const maxDim = Math.max(destW, destH);
+    if (maxDim > cap) {
+      const capScale = cap / maxDim;
+      destW *= capScale;
+      destH *= capScale;
+    }
+  }
+  return {
+    width: Math.max(1, Math.round(destW)),
+    height: Math.max(1, Math.round(destH)),
+  };
+}
+
 export function paintDecodedFrameToCanvas(
   canvas: HTMLCanvasElement,
   view: DecodedFrameView,
+  targetSize?: { readonly width: number; readonly height: number },
 ): boolean {
-  const destW = Math.max(1, Math.round(view.crop.sw));
-  const destH = Math.max(1, Math.round(view.crop.sh));
+  const destW = Math.max(1, Math.round(targetSize?.width ?? view.crop.sw));
+  const destH = Math.max(1, Math.round(targetSize?.height ?? view.crop.sh));
   if (canvas.width !== destW || canvas.height !== destH) {
     canvas.width = destW;
     canvas.height = destH;
@@ -162,6 +200,9 @@ export function createDecodedCanvasConsumer(
     preferGpu = false,
     eventDriven = false,
     minIntervalMs = 0,
+    fitToClientBox = false,
+    maxPixelDimension,
+    pauseWhenDocumentHidden = true,
     onFrameAvailability,
     onAspect,
     fallbackProvider,
@@ -186,11 +227,13 @@ export function createDecodedCanvasConsumer(
   };
 
   const drawView = (canvas: HTMLCanvasElement, view: DecodedFrameView): boolean => {
-    const destW = Math.max(1, Math.round(view.crop.sw));
-    const destH = Math.max(1, Math.round(view.crop.sh));
-    if (canvas.width !== destW || canvas.height !== destH) {
-      canvas.width = destW;
-      canvas.height = destH;
+    const targetSize = resolveConsumerBackingSize(view.crop.sw, view.crop.sh, canvas, {
+      fitToClientBox,
+      maxPixelDimension,
+    });
+    if (canvas.width !== targetSize.width || canvas.height !== targetSize.height) {
+      canvas.width = targetSize.width;
+      canvas.height = targetSize.height;
     }
     if (preferGpu) {
       if (cachedGpuCanvas !== canvas) {
@@ -213,7 +256,7 @@ export function createDecodedCanvasConsumer(
         }
       }
     }
-    return paintDecodedFrameToCanvas(canvas, view);
+    return paintDecodedFrameToCanvas(canvas, view, targetSize);
   };
 
   const reportMeta = (view: DecodedFrameView | null, aspectOverride: number | null) => {
@@ -245,6 +288,9 @@ export function createDecodedCanvasConsumer(
 
   const paintFromView = (view: DecodedFrameView | null): boolean => {
     if (disposed) {
+      return false;
+    }
+    if (pauseWhenDocumentHidden && typeof document !== 'undefined' && document.hidden === true) {
       return false;
     }
     if (!view) {
@@ -302,6 +348,17 @@ export function createDecodedCanvasConsumer(
 
   const paintOnce = (): boolean => paintFromView(hub.readFrameView(keyOrAlias));
 
+  const handleVisibilityChange = () => {
+    if (disposed || typeof document === 'undefined' || document.hidden) {
+      return;
+    }
+    lastPainted = null;
+    paintOnce();
+  };
+  if (pauseWhenDocumentHidden && typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
+
   const startRafLoop = () => {
     if (
       !runRafSync
@@ -337,6 +394,9 @@ export function createDecodedCanvasConsumer(
       if (rafId !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
         window.cancelAnimationFrame(rafId);
         rafId = null;
+      }
+      if (pauseWhenDocumentHidden && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
       }
       unsubscribe();
       disposeGpuRenderer();

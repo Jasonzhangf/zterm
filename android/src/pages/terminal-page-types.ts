@@ -68,6 +68,7 @@ export type DrawerRemoteSessionTarget = {
 };
 
 export interface TerminalPageProps {
+  workspaceTabHidden?: boolean;
   workspaceEditing?: boolean;
   workspaceCandidate?: boolean;
   workspaceCandidateGroupIds?: ReadonlySet<string>;
@@ -272,6 +273,7 @@ export function terminalPagePropsEqual(
   return (
     prev.appForegroundActive === next.appForegroundActive
     && prev.workspaceId === next.workspaceId
+    && prev.workspaceTabHidden === next.workspaceTabHidden
     && prev.workspaceEditing === next.workspaceEditing
     && prev.workspaceCandidate === next.workspaceCandidate
     && prev.workspaceCandidateGroupIds === next.workspaceCandidateGroupIds

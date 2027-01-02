@@ -128,6 +128,7 @@ type SharedRemoteWindowSlotProps = Omit<
 export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly workspace: AndroidWorkspaceState;
   readonly workspaceId?: string;
+  readonly workspaceTabHidden?: boolean;
   readonly workspaceLayout?: AndroidWorkspaceState;
   readonly workspaceTabs?: Array<{ id: string; title: string; active: boolean }>;
   readonly workspaceAutoRestore?: boolean;
@@ -246,6 +247,7 @@ function StageMicroIcon({ kind }: { readonly kind: StageMicroIconKind }) {
 export function useTerminalWorkspaceStageProjection({
   workspace,
   workspaceId,
+  workspaceTabHidden = false,
   workspaceLayout,
   workspaceTabs,
   workspaceAutoRestore,
@@ -604,10 +606,11 @@ export function useTerminalWorkspaceStageProjection({
     showScreenshotToast('success', next === 'native' ? '已切换为原画分辨率' : '已切换为流畅（1/2）');
   };
   const handleRefreshPane = (paneId: string, session: Session | null) => {
+    const retryKey = composition.groups.find((item) => item.members.some((member) => member.paneId === paneId))?.id ?? paneId;
     session
       ? (onSwitchSession(session.id), showScreenshotToast('success', '已刷新终端会话'))
       : (
-          setPaneRetryNonces((prev) => ({ ...prev, [paneId]: (prev[paneId] ?? 0) + 1 })),
+          setPaneRetryNonces((prev) => ({ ...prev, [retryKey]: (prev[retryKey] ?? 0) + 1 })),
           showScreenshotToast('success', '正在重新连接窗口')
         );
   };
@@ -1342,7 +1345,7 @@ return {
                           .map((item) => workspace.panes.find((p) => p.id === item.paneId)?.activeTabId)
                       : pane.activeTabId,
                     workspaceGroupRevisions?.[group?.id ?? pane.id] ?? '',
-                    paneRetryNonces[pane.id] ?? 0,
+                    paneRetryNonces[group?.id ?? pane.id] ?? 0,
                   ])}
                   onSingleWindowMode={
                     grouped
@@ -1468,10 +1471,10 @@ return (!ctrl) ? ((!streamIsolation) ? (sharedRemoteWindowSlotProps.networkRoute
                         ...(streamIsolation ? { streamIsolation } : {}),
                       });
 })(),
-                    workspaceFocused: focused,
+                    workspaceFocused: !workspaceTabHidden && focused,
                     floatingInputOwner: Boolean(floatingInputActive && floatingPaneId && (pane.id === floatingPaneId || (grouped && group?.members.some((m) => m.paneId === floatingPaneId)))),
                     floatingInputTargetRef: grouped && group && floatingPaneId && pane.id !== floatingPaneId ? group.members.find((m) => m.paneId === floatingPaneId)?.targetRef : undefined,
-                    workspacePreviewVisible: focused || onMainStage || !quad || pane.id === floatingPaneId || (visiblePreviewPaneIds ? visiblePreviewPaneIds.has(pane.id) : true),
+                    workspacePreviewVisible: !workspaceTabHidden && (focused || onMainStage || !quad || pane.id === floatingPaneId || (visiblePreviewPaneIds ? visiblePreviewPaneIds.has(pane.id) : true)),
                     workspaceSplit: splitVisible,
                     workspaceQuad: Boolean(quad && splitVisible),
                     workspacePreviewTile: isPreviewTile,
