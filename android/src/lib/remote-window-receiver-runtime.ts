@@ -22,6 +22,7 @@ import {
   createReceiverPeerLifecycleMonitor,
   createReceiverPlayoutController,
   createReceiverStatsTracker,
+  globalMediaDecoderPool,
   isAndroidRemoteTarget,
   isVirtualMicAudioDataChannel,
   negotiateRemoteWindowReceiverOffer,
@@ -364,6 +365,7 @@ if ((entry.cleanupDone)) return false;
   entry.stopPendingRemote = undefined;
   }
   activeStreams.delete(entry.streamId);
+  globalMediaDecoderPool.detachStream(entry.streamId, { force: true });
   setConnectionTaskRequired(entry, false);
   for (const timeoutId of entry.trackTimeoutIds.values()) clearTimeoutFn(timeoutId);
   entry.trackTimeoutIds.clear();

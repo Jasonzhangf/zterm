@@ -23,6 +23,7 @@ import {
   projectOtaButtonView,
   resolveDefaultBrowserStorage,
   resolveHostStreamCapability,
+  resolvePanelActiveTab,
   resolveUiSurfaceLayout,
   setDefaultBridgeServer,
   supportsRemoteWindowHost,
@@ -996,7 +997,7 @@ const report = window.ztermMac?.windowManager?.reportSummary;
 if ((!report)) return;
 {
   const panes: MacWindowPaneSummaryInfo[] = workbench.workspace.panes.map((pane, index) => {
-  const tab = pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0];
+  const tab = resolvePanelActiveTab(pane, { fallbackToFirst: true });
     if ((!tab)) return ({ paneId: pane.id, tabId: '', kind: 'empty', title: `分屏 ${index + 1}` });
   {
     const resolvedHost = tab.persistedHostId ? hosts.find((h) => h.id === tab.persistedHostId) : undefined;
@@ -1235,7 +1236,7 @@ useEffect(() => {
 const visibleStreamRuntimeKeys = useMemo(() => {
     const keys = new Set<MacRuntimeKey>();
     workbench.workspace.panes.forEach((pane) => {
-      const tab = pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0];
+      const tab = resolvePanelActiveTab(pane, { fallbackToFirst: true });
             if ((tab?.kind === 'remote-stream' && !pausedTabIds.has(tab.id))) {
       const key = resolveTabRuntimeKey(tab, hosts);
       if ((key)) { keys.add(key); }
@@ -1810,7 +1811,7 @@ for (const { host, probeHost } of targets) void fetchHostRemoteWindowSharedGroup
         });
 }, [probeHostKeySig]);
 const hasEmptyHomePane = useMemo(
-    () => workbench.workspace.panes.some((pane) => pane.tabs.every((t) => t.kind === 'empty') || pane.tabs.find((t) => t.id === pane.activeTabId)?.kind === 'empty'),
+    () => workbench.workspace.panes.some((pane) => pane.tabs.every((t) => t.kind === 'empty') || resolvePanelActiveTab(pane, { fallbackToFirst: false })?.kind === 'empty'),
     [workbench.workspace.panes],
   );
 useEffect(() => (!hasEmptyHomePane) ? undefined : (() => {

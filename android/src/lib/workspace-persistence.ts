@@ -5,6 +5,7 @@ import {
   createDefaultWorkspaceState,
   distributeEvenPaneSizes,
   normalizeAtlasPolicyOverride,
+  resolvePanelSessionId,
   sessionSemanticOwnersMatch,
   type AtlasPolicyOverride,
   type SplitTreeNode,
@@ -685,7 +686,7 @@ export function resolvePersistedLiveSessionIds(
 ): string[] {
   const workspace = readPersistedWorkspace(sessionIds, activeSessionId);
   const visiblePaneSessionIds = workspace.panes
-    .map((pane) => pane.tabs.find((tab) => tab.id === pane.activeTabId)?.sessionId || null)
+    .map((pane) => resolvePanelSessionId(pane, { fallbackToFirst: false }))
     .filter((sessionId): sessionId is string => typeof sessionId === 'string' && sessionId.trim().length > 0);
   return Array.from(new Set(visiblePaneSessionIds));
 }

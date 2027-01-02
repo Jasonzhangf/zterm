@@ -5,6 +5,8 @@ import {
   HOST_MAX_ATLAS_SLOTS,
   PHONE_MAX_ACTIVE_STREAM_POOL,
   generateWorkspaceId,
+  resolvePanelActiveTab,
+  resolvePanelContent,
   selectActivePhoneWindowPool,
   syncSharedGroupMemberSelection,
   type RemoteWindowActiveEncoderGroupMember,
@@ -70,7 +72,7 @@ export function workspaceComposition(
   const seen = new Map<string, number>();
   let error: string | undefined;
   for (const [index, pane] of layout.panes.entries()) {
-    const content = pane.tabs.find(tab => tab.id === pane.activeTabId)?.content;
+    const content = resolvePanelContent(pane, { fallbackToFirst: false });
     const kind = content?.kind ?? 'tui';
     const targetRef = content && 'targetRef' in content ? content.targetRef : '';
     const dedupeTargetRef = content && 'adaptedAppRef' in content && content.adaptedAppRef ? content.adaptedAppRef : targetRef;
@@ -200,7 +202,7 @@ function isHostStreamPaneForGroup(
   targetHostKey: string,
   workspaceHosts?: readonly Host[],
 ): boolean {
-  const activeTab = pane.tabs.find((tab) => tab.id === pane.activeTabId);
+  const activeTab = resolvePanelActiveTab(pane, { fallbackToFirst: false });
   const content = activeTab?.content;
   return Boolean(
     content
@@ -272,12 +274,12 @@ function applyCappedHostGroupMembers(
   const nextMemberPanes: AndroidWorkspacePane[] = capped.map((member) => {
     const matchedTarget = matchCatalogTargetForMember(member, catalogTargets);
     const exactPane = existingHostPanes.find((pane) => {
-      const content = pane.tabs.find((tab) => tab.id === pane.activeTabId)?.content;
+      const content = resolvePanelContent(pane, { fallbackToFirst: false });
       return !usedPaneIds.has(pane.id)
         && Boolean(content && 'targetRef' in content && content.targetRef === member.targetId);
     });
     const appPane = exactPane ?? existingHostPanes.find((pane) => {
-      const content = pane.tabs.find((tab) => tab.id === pane.activeTabId)?.content;
+      const content = resolvePanelContent(pane, { fallbackToFirst: false });
       const usableContent = content && content.kind !== 'tui' ? content : null;
       const bundleMatch = matchedTarget?.videoTarget.appBundleId
         && usableContent?.appBundleId
@@ -350,7 +352,7 @@ export function syncHostGroupRemovalInWorkspaceLayout(
   const targetHostKey = resolveCanonicalMachineGroupKey(connectionRef, workspaceHosts);
   const hostPanes: Array<{ paneId: string; targetId: string }> = [];
   for (const pane of layout.panes) {
-    const activeTab = pane.tabs.find((tab) => tab.id === pane.activeTabId);
+    const activeTab = resolvePanelActiveTab(pane, { fallbackToFirst: false });
     const content = activeTab?.content;
     content
       && (content.kind === 'stream' || content.kind === 'host-browser')

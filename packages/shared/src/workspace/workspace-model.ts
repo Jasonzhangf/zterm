@@ -1,3 +1,5 @@
+import { resolvePanelActiveTab } from './panel-binding';
+
 /**
  * 平台无关的 terminal workspace 真源模型。
  *
@@ -110,7 +112,7 @@ export function resolveActiveTab<TTab extends WorkspaceTab>(
   workspace: WorkspaceState<TTab>,
 ): TTab | null {
 const pane = resolveActivePane(workspace);
-return (!pane) ? (null) : (pane.tabs.find((tab) => tab.id === pane.activeTabId) ?? pane.tabs[0] ?? null);
+return resolvePanelActiveTab(pane, { fallbackToFirst: true });
 }
 
 export function findPaneContainingTab<TTab extends WorkspaceTab>(

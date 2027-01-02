@@ -15,6 +15,8 @@ import {
   reorderArrayItemById,
   resolveAdaptiveStagePresentation,
   resolveEffectiveQuadMainColumns,
+  resolvePanelActiveTab,
+  resolvePanelContent,
   resolveQuadMainSplitCapacity,
   sessionSemanticOwnersMatch,
   writeSelectedStageFontTier,
@@ -737,7 +739,7 @@ export function useTerminalWorkspaceStageProjection({
     const counts = new Map<string, number>();
     __policyT1: for (const entry of visiblePaneEntries) {
       if ((entry.session)) { continue __policyT1; }
-      const tab = entry.pane.tabs.find((item) => item.id === entry.pane.activeTabId);
+      const tab = resolvePanelActiveTab(entry.pane, { fallbackToFirst: false });
       const binding = tab?.content;
       if ((!binding || binding.kind === 'tui')) { continue __policyT1; }
       const base = resolveStreamBaseAppName(binding as Parameters<typeof resolveStreamBaseAppName>[0]);
@@ -752,13 +754,13 @@ export function useTerminalWorkspaceStageProjection({
 const { pane, session } = entry;
 const focused = pane.id === workspace.activePaneId;
 const onMainStage = focused || quadMainPaneIdSet.has(pane.id);
-const tab = pane.tabs.find((item) => item.id === pane.activeTabId);
+const tab = resolvePanelActiveTab(pane, { fallbackToFirst: false });
 const binding = tab?.content;
 const streamForMenu = binding && binding.kind !== 'tui' ? binding : null;
 const streamHostKeyForMenu = streamForMenu ? resolveCanonicalMachineGroupKey(streamForMenu.connectionRef, workspaceHosts) : '';
 const sameHostStreamCountForMenu = streamForMenu && !/^(?:app-window:0:display:|display:)/.test(streamForMenu.targetRef)
   ? workspace.panes.filter((p) => {
-      const c = p.tabs.find((t) => t.id === p.activeTabId)?.content;
+      const c = resolvePanelContent(p, { fallbackToFirst: false });
       return c && c.kind !== 'tui' && !/^(?:app-window:0:display:|display:)/.test(c.targetRef)
         && resolveCanonicalMachineGroupKey(c.connectionRef, workspaceHosts) === streamHostKeyForMenu;
     }).length
