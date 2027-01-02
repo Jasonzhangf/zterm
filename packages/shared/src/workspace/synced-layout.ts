@@ -16,7 +16,7 @@ export const SYNCED_LAYOUT_MAX_ITEMS = 16;
 export const SYNCED_LAYOUT_MAX_NAME_LENGTH = 80;
 export const SYNCED_LAYOUT_MAX_CLOUD_COUNT = 64;
 export const PHONE_MAX_ACTIVE_STREAM_POOL = 4;
-export const HOST_MAX_ATLAS_SLOTS = 5;
+export const HOST_MAX_ATLAS_SLOTS = 9;
 
 export function resolveWorkspaceAtlasGrid(maxSlot: number): { cols: number; rows: number } | null {
   const outcome = evalNetworkWasm<{ maxSlot: number }, { cols?: number; rows?: number }>(

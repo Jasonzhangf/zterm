@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 const PHONE_MAX_ACTIVE_STREAM_POOL: u32 = 4;
-const HOST_MAX_ATLAS_SLOTS: u32 = 5;
+const HOST_MAX_ATLAS_SLOTS: u32 = crate::atlas_bandwidth_policy::MAX_ATLAS_GROUP_MEMBERS as u32;
 
 // ---------------------------------------------------------------------------
 // Cold policy tables
