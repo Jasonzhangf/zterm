@@ -2,10 +2,13 @@
 name = "zterm-virtual-mic"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZTerm virtual microphone audio bridge crate"
 
 [dependencies]
 anyhow.workspace = true
 base64.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-zterm-protocol = { path = "../zterm-protocol" }
+zterm-protocol = { version = "0.2.0", path = "../zterm-protocol" }

@@ -2,14 +2,17 @@
 name = "zterm-input"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZTerm remote input synthesis and policy crate"
 
 [dependencies]
 appsdk-table-engine.workspace = true
 appsdk-chip-compiler.workspace = true
 pipeline_runtime.workspace = true
-zterm-chip-wrapper = { path = "../zterm-chip-wrapper" }
+zterm-chip-wrapper = { version = "0.2.0", path = "../zterm-chip-wrapper" }
 anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-zterm-clipboard = { path = "../zterm-clipboard" }
-zterm-protocol = { path = "../zterm-protocol" }
+zterm-clipboard = { version = "0.2.0", path = "../zterm-clipboard" }
+zterm-protocol = { version = "0.2.0", path = "../zterm-protocol" }

@@ -1,8 +1,9 @@
 [package]
 name = "zterm-dagpipe"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
+repository = "https://github.com/Jasonzhangf/zterm"
 description = "DAGpipe Phase 1 operators for zterm daemon mirror/control and Android client core"
 
 [lib]
@@ -14,10 +15,10 @@ napi = ["dep:napi", "dep:napi-derive", "dep:napi-build"]
 android-jni = ["dep:jni"]
 
 [dependencies]
-appsdk-table-engine = { git = "https://github.com/Jasonzhangf/routecodex.git", rev = "c1a255e95c34f57a87df61ed36e4897f766c4b09" }
-pipeline_runtime = { path = "vendor/pipeline_runtime" }
-zterm-chip-wrapper = { path = "../../../rust/crates/zterm-chip-wrapper" }
-appsdk-chip-compiler = { path = "vendor/pipeline_runtime/src/chip-compiler" }
+appsdk-table-engine = "0.2.0"
+pipeline_runtime = "0.2.0"
+zterm-chip-wrapper = { version = "0.2.0", path = "../../../rust/crates/zterm-chip-wrapper" }
+appsdk-chip-compiler = "0.2.0"
 serde_json = "1"
 napi = { version = "2", features = ["napi8"], optional = true }
 napi-derive = { version = "2", optional = true }

@@ -1,8 +1,10 @@
 [package]
 name = "zterm-media-rs"
-build = "../../swift-runtime.rs"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZTerm remote window capture, encoding, and WebRTC media engine binary"
 
 [dependencies]
 anyhow.workspace = true
@@ -14,15 +16,15 @@ serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-zterm-capture-vt = { path = "../../crates/zterm-capture-vt" }
-zterm-core = { path = "../../crates/zterm-core" }
-zterm-clipboard = { path = "../../crates/zterm-clipboard" }
-zterm-input = { path = "../../crates/zterm-input" }
-zterm-network = { path = "../../crates/zterm-network" }
-zterm-protocol = { path = "../../crates/zterm-protocol" }
+zterm-capture-vt = { version = "0.2.0", path = "../../crates/zterm-capture-vt" }
+zterm-core = { version = "0.2.0", path = "../../crates/zterm-core" }
+zterm-clipboard = { version = "0.2.0", path = "../../crates/zterm-clipboard" }
+zterm-input = { version = "0.2.0", path = "../../crates/zterm-input" }
+zterm-network = { version = "0.2.0", path = "../../crates/zterm-network" }
+zterm-protocol = { version = "0.2.0", path = "../../crates/zterm-protocol" }
 appsdk-table-engine.workspace = true
 pipeline_runtime.workspace = true
-zterm-chip-wrapper = { path = "../../crates/zterm-chip-wrapper" }
+zterm-chip-wrapper = { version = "0.2.0", path = "../../crates/zterm-chip-wrapper" }
 appsdk-chip-compiler.workspace = true
-zterm-virtual-mic = { path = "../../crates/zterm-virtual-mic" }
-zterm-webrtc = { path = "../../crates/zterm-webrtc" }
+zterm-virtual-mic = { version = "0.2.0", path = "../../crates/zterm-virtual-mic" }
+zterm-webrtc = { version = "0.2.0", path = "../../crates/zterm-webrtc" }

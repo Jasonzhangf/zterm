@@ -1,15 +1,17 @@
 [package]
 name = "zterm-daemon-lite"
-version = "0.1.6"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
+repository = "https://github.com/Jasonzhangf/zterm"
+description = "ZTerm persistent cross-machine terminal & file-hub daemon"
 
 [dependencies]
 anyhow = "1"
-table_engine = { package = "appsdk-table-engine", git = "https://github.com/Jasonzhangf/routecodex.git", rev = "c1a255e95c34f57a87df61ed36e4897f766c4b09" }
-pipeline_runtime = { path = "../../android/native/dagpipe/vendor/pipeline_runtime" }
-appsdk-chip-compiler = { path = "../../android/native/dagpipe/vendor/pipeline_runtime/src/chip-compiler" }
-zterm-chip-wrapper = { path = "../../rust/crates/zterm-chip-wrapper" }
+table_engine = { package = "appsdk-table-engine", version = "0.2.0" }
+pipeline_runtime = "0.2.0"
+appsdk-chip-compiler = "0.2.0"
+zterm-chip-wrapper = { version = "0.2.0", path = "../../rust/crates/zterm-chip-wrapper" }
 axum = { version = "0.7", features = ["ws"] }
 base64 = "0.22"
 bytes = "1"

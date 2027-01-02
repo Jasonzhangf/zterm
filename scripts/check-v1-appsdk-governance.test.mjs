@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import {
   checkV1AppsdkGovernance,
   DAGPIPE_PHASE_MODULES,
-  EXPECTED_TABLE_ENGINE_REV,
+  EXPECTED_APPSDK_CRATES_VERSION,
+  EXPECTED_CRATES_IO_REGISTRY,
   GOVERNED_TABLE_FILES,
 } from "./check-v1-appsdk-governance.mjs";
 
@@ -60,11 +61,10 @@ function createPassingSyntheticFixture() {
     "packages/daemon-lite/Cargo.lock",
     "android/native/dagpipe/Cargo.lock",
   ]) {
-    writeFixtureFile(
-      root,
-      manifest,
-      `appsdk-table-engine = { rev = "${EXPECTED_TABLE_ENGINE_REV}" }\n`,
-    );
+    const body = manifest.endsWith(".lock")
+      ? `[[package]]\nname = "appsdk-table-engine"\nversion = "${EXPECTED_APPSDK_CRATES_VERSION}"\nsource = "${EXPECTED_CRATES_IO_REGISTRY}"\n`
+      : `appsdk-table-engine = "${EXPECTED_APPSDK_CRATES_VERSION}"\n`;
+    writeFixtureFile(root, manifest, body);
   }
 
   for (const tf of GOVERNED_TABLE_FILES) {

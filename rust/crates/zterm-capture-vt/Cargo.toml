@@ -2,19 +2,22 @@
 name = "zterm-capture-vt"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZTerm screen capture and VideoToolbox encoding crate"
 
 [dependencies]
 appsdk-table-engine.workspace = true
 appsdk-chip-compiler.workspace = true
 pipeline_runtime.workspace = true
-zterm-chip-wrapper = { path = "../zterm-chip-wrapper" }
+zterm-chip-wrapper = { version = "0.2.0", path = "../zterm-chip-wrapper" }
 anyhow.workspace = true
 bytes.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-zterm-network = { path = "../zterm-network" }
+zterm-network = { version = "0.2.0", path = "../zterm-network" }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [

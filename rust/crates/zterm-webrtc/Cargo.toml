@@ -1,8 +1,10 @@
 [package]
 name = "zterm-webrtc"
-build = "../../swift-runtime.rs"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZTerm WebRTC transport and media streaming crate"
 
 [dependencies]
 anyhow.workspace = true
@@ -14,9 +16,9 @@ thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 webrtc = "0.12"
-zterm-capture-vt = { path = "../zterm-capture-vt" }
-zterm-network = { path = "../zterm-network" }
-zterm-protocol = { path = "../zterm-protocol" }
+zterm-capture-vt = { version = "0.2.0", path = "../zterm-capture-vt" }
+zterm-network = { version = "0.2.0", path = "../zterm-network" }
+zterm-protocol = { version = "0.2.0", path = "../zterm-protocol" }
 appsdk-table-engine.workspace = true
 pipeline_runtime.workspace = true
 appsdk-chip-compiler.workspace = true
