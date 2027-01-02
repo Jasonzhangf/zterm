@@ -1,8 +1,10 @@
 [package]
 name = "zterm-core"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "Apache-2.0"
+repository = "https://github.com/Jasonzhangf/zterm"
+description = "ZTerm core table binding engine powered by appsdk-table-engine"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -12,7 +14,7 @@ name = "table_binding"
 crate-type = ["cdylib"]
 
 [dependencies]
-appsdk-table-engine = { git = "https://github.com/Jasonzhangf/routecodex.git", rev = "c1a255e95c34f57a87df61ed36e4897f766c4b09" }
+appsdk-table-engine = "0.2.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

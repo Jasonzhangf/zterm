@@ -6,7 +6,8 @@ import { homedir } from "node:os";
 import { basename, dirname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const EXPECTED_TABLE_ENGINE_REV = "c1a255e95c34f57a87df61ed36e4897f766c4b09";
+export const EXPECTED_APPSDK_CRATES_VERSION = "0.2.0";
+export const EXPECTED_CRATES_IO_REGISTRY = "registry+https://github.com/rust-lang/crates.io-index";
 
 export const FORBIDDEN_LAYER_DIRS = new Set([
   "ports",
@@ -199,7 +200,7 @@ export function checkV1AppsdkGovernance(root, options = {}) {
     );
   }
 
-  // 4. Unified shared appsdk-table-engine rev across all V1 Rust manifests & lockfiles
+  // 4. Unified shared appsdk-table-engine crates.io pin across all V1 Rust manifests & lockfiles
   for (const manifestRel of [
     "rust/Cargo.toml",
     "rust/Cargo.lock",
@@ -213,8 +214,23 @@ export function checkV1AppsdkGovernance(root, options = {}) {
       continue;
     }
     const content = readFileSync(abs, "utf8");
-    if (!content.includes("appsdk-table-engine") || !content.includes(EXPECTED_TABLE_ENGINE_REV)) {
-      errors.push(`${manifestRel} does not pin shared appsdk-table-engine rev ${EXPECTED_TABLE_ENGINE_REV}`);
+    const isLock = manifestRel.endsWith(".lock");
+    if (!content.includes("appsdk-table-engine")) {
+      errors.push(`${manifestRel} is missing appsdk-table-engine dependency`);
+      continue;
+    }
+    if (content.includes("Jasonzhangf/routecodex.git") || content.includes("Jasonzhangf/appsdk.git") || content.includes("vendor/pipeline_runtime")) {
+      errors.push(`${manifestRel} still contains legacy git or vendor/pipeline_runtime AppSDK pin`);
+    }
+    if (isLock) {
+      const hasPinnedBlock = new RegExp(
+        `name\\s*=\\s*"appsdk-table-engine"\\s*\\nversion\\s*=\\s*"${EXPECTED_APPSDK_CRATES_VERSION.replaceAll(".", "\\.")}"\\s*\\nsource\\s*=\\s*"${EXPECTED_CRATES_IO_REGISTRY.replaceAll("+", "\\+").replaceAll(".", "\\.")}"`,
+      ).test(content);
+      if (!hasPinnedBlock) {
+        errors.push(`${manifestRel} does not pin appsdk-table-engine ${EXPECTED_APPSDK_CRATES_VERSION} from crates.io`);
+      }
+    } else if (!content.includes(`"${EXPECTED_APPSDK_CRATES_VERSION}"`)) {
+      errors.push(`${manifestRel} does not pin shared appsdk-table-engine version ${EXPECTED_APPSDK_CRATES_VERSION}`);
     }
   }
 

@@ -25,9 +25,9 @@ members = [
 ]
 
 [workspace.dependencies]
-pipeline_runtime = { git = "https://github.com/Jasonzhangf/appsdk.git", rev = "625fe40d73673d707fc7233346188f61eb8f7f22", package = "pipeline_runtime" }
-appsdk-chip-compiler = { git = "https://github.com/Jasonzhangf/appsdk.git", rev = "625fe40d73673d707fc7233346188f61eb8f7f22", package = "appsdk-chip-compiler" }
-appsdk-table-engine = { git = "https://github.com/Jasonzhangf/routecodex.git", rev = "c1a255e95c34f57a87df61ed36e4897f766c4b09", package = "appsdk-table-engine" }
+pipeline_runtime = "0.2.0"
+appsdk-chip-compiler = "0.2.0"
+appsdk-table-engine = "0.2.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

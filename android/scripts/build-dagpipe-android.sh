@@ -32,7 +32,7 @@ cd "${DAGPIPE_DIR}"
 CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${CLANG}" \
 CC_aarch64_linux_android="${CLANG}" \
 AR_aarch64_linux_android="${LLVM_AR}" \
-cargo build --offline --target aarch64-linux-android --no-default-features --features android-jni
+cargo build --locked --target aarch64-linux-android --no-default-features --features android-jni
 
 mkdir -p "${JNI_LIBS}"
 TARGET_DIR="${CARGO_TARGET_DIR:-target}"

@@ -76,7 +76,7 @@ CC_aarch64_linux_android="${CLANG}" \
 CXX_aarch64_linux_android="${CLANGXX}" \
 AR_aarch64_linux_android="${LLVM_AR}" \
 RANLIB_aarch64_linux_android="${LLVM_RANLIB}" \
-cargo build --offline --target aarch64-linux-android "${CARGO_PROFILE_ARGS[@]}"
+cargo build --locked --target aarch64-linux-android "${CARGO_PROFILE_ARGS[@]}"
 
 TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 BUILT_BIN="${TARGET_DIR}/aarch64-linux-android/${TARGET_SUBDIR}/zterm-daemon-lite"

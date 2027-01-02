@@ -1,13 +1,23 @@
-name: Link AppSDK / DAGPipe SDK
-description: Fetch the pinned AppSDK/DAGPipe SDK and link it into android/native/dagpipe before workspace install/build steps.
+name: Verify AppSDK crates.io 0.2.0 pins
+description: Verify that Rust workspaces consume AppSDK/DAGPipe crates (appsdk-table-engine, pipeline_runtime, appsdk-chip-compiler) from crates.io 0.2.0 rather than legacy git/vendor symlinks.
 
 runs:
   using: composite
   steps:
-    - name: Fetch and link AppSDK / DAGPipe SDK
+    - name: Verify AppSDK crates.io 0.2.0 pins
       shell: bash
       run: |
-        git clone https://github.com/Jasonzhangf/appsdk.git "$RUNNER_TEMP/appsdk"
-        git -C "$RUNNER_TEMP/appsdk" checkout 5fbcede8f4499fc5942e17e3045a2f1a61b88032
-        echo "DAGPIPE_SDK_PATH=$RUNNER_TEMP/appsdk/dagpipe" >> "$GITHUB_ENV"
-        DAGPIPE_SDK_PATH="$RUNNER_TEMP/appsdk/dagpipe" bash android/scripts/ensure-dagpipe-sdk.sh
+        set -euo pipefail
+        for manifest in \
+          rust/Cargo.toml \
+          packages/daemon-lite/Cargo.toml \
+          android/native/dagpipe/Cargo.toml \
+          rust/crates/zterm-core/Cargo.toml \
+          v3/Cargo.toml; do
+          grep -q '"0.2.0"' "$manifest"
+          if grep -qE 'vendor/pipeline_runtime|Jasonzhangf/routecodex\.git|Jasonzhangf/appsdk\.git' "$manifest"; then
+            echo "ERROR: legacy git or vendor pin found in $manifest" >&2
+            exit 1
+          fi
+        done
+        echo "Verified AppSDK 0.2.0 crates.io pins across all Rust manifests."
