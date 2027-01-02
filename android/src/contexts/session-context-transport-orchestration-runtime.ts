@@ -167,7 +167,7 @@ function projectTargetNetworkProbeFailureMessage(failure: SessionTargetNetworkPr
   return projector(failure);
 }
 
-const STALE_FOREGROUND_CONNECTING_MS = 1_200;
+const STALE_FOREGROUND_CONNECTING_MS = 4_500;
 const connectingSinceBySocket = new WeakMap<BridgeTransportSocket, number>();
 const connectingWatchdogBySocket = new WeakMap<BridgeTransportSocket, ReturnType<typeof setTimeout>>();
 
@@ -246,6 +246,7 @@ __policyT2: for (const targetRuntime of options.targetRuntimes) {
                     connectingSinceBySocket.delete(liveSocket);
                     return;
                   }
+                  connectingSinceBySocket.delete(liveSocket);
                   markForegroundResumeWsSettled({ ok: false, wsReadyState: liveSocket.readyState, reason: 'stale-connecting-watchdog' });
                   options.submitTargetSocketFailure(
                     targetRuntime.key,

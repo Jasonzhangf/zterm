@@ -577,10 +577,10 @@ const setupControlRecoverEffect = () => {
   const onWake = () => {
     const latest = latestRecoveryRef.current;
     const latestConnecting = latest.session?.state === 'connecting' || latest.session?.state === 'reconnecting';
-    !latest.connectedId && (
+    !latest.connectedId && !latestConnecting && (
       controlRecoverAttemptRef.current = 0,
       clearControlRecoverTimer(),
-      triggerControlRecover(latestConnecting)
+      triggerControlRecover(false)
     );
   };
   window.addEventListener('online', onWake);

@@ -1271,10 +1271,51 @@ it('force-recovers a stuck connecting control session even when launch is null',
     );
 
     expect(onPrepareStreamHost).not.toHaveBeenCalledWith(host, { forceReconnect: true });
+    // Foreground resume / online events must not abort an in-flight connecting handshake.
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(8_100);
+      window.dispatchEvent(new Event('online'));
+      window.ZTermNativeLifecycle?.notifyForegroundResume();
+      await vi.advanceTimersByTimeAsync(5_900);
+    });
+    expect(onPrepareStreamHost).not.toHaveBeenCalledWith(host, { forceReconnect: true });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
     });
     expect(onPrepareStreamHost).toHaveBeenCalledWith(host, { forceReconnect: true });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('wakes a disconnected control session immediately on foreground resume without force-reconnecting', async () => {
+  vi.useFakeTimers();
+  try {
+    const host = { id: 'host', daemonHostId: 'studio', bridgeHost: '100.66.1.82', bridgePort: 3333 };
+    const onPrepareStreamHost = vi.fn(() => 'ctl-disc');
+
+    render(
+      <WorkspaceStreamPane
+        {...({
+          slot: 'book/disc-wake',
+          content: { kind: 'stream', connectionRef: 'host', targetRef: 'app-1' },
+          workspaceHosts: [host],
+          workspaceControls: [{ ...host, id: 'ctl-disc', state: 'disconnected' }],
+          workspaceCandidate: false,
+          onPrepareStreamHost,
+          overlay: { requestTargets: vi.fn() },
+          onRequestRemoteWindowStreamStart: vi.fn(),
+          select: vi.fn(),
+          renderRemoteWindow: () => <div data-testid="never-launched" />,
+        } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+      />,
+    );
+
+    const callsBeforeWake = onPrepareStreamHost.mock.calls.length;
+    await act(async () => {
+      window.ZTermNativeLifecycle?.notifyForegroundResume();
+    });
+    expect(onPrepareStreamHost.mock.calls.length).toBeGreaterThan(callsBeforeWake);
+    expect(onPrepareStreamHost).not.toHaveBeenCalledWith(host, { forceReconnect: true });
   } finally {
     vi.useRealTimers();
   }
