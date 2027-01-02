@@ -2,6 +2,7 @@ pub mod android_host_tier_policy;
 pub mod android_input_lease_policy;
 pub mod android_shell_file_scope_policy;
 pub mod ansi;
+pub mod client_telemetry;
 pub mod clipboard_hub;
 pub mod delivery;
 pub mod file_hub;

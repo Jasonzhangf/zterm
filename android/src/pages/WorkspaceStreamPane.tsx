@@ -19,6 +19,7 @@ import type { RemoteWindowStreamTargetManifest, WorkspaceContent } from '../lib/
 import { resolveWorkspaceHostByConnectionRef } from '../lib/workspace-persistence';
 import { resolveCanonicalMachineGroupKey } from '../lib/workspace-composition';
 import { subscribeNativeForegroundResume, subscribeNativeNetworkChange } from '../lib/native-lifecycle-channel';
+import { recordClientFailureTelemetry } from '../lib/client-failure-telemetry';
 import type { TerminalPageProps } from './terminal-page-types';
 import { readHarmonyDeviceProfile, subscribeHarmonyDeviceProfile } from '../lib/harmony-continuation';
 import { hasDirectIpEndpoint } from '../lib/network-target';
@@ -354,6 +355,15 @@ setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
       if (!current || !mounted.current) return;
       const errMessage = cause instanceof Error ? cause.message : '无法读取主机窗口';
       const deterministicCatalogError = NON_TRANSPORT_CATALOG_ERROR_MARKERS.some((marker) => errMessage.includes(marker));
+      if (errMessage.includes('超时') || /timeout/i.test(errMessage)) {
+        recordClientFailureTelemetry({
+          trigger: 'connect-timeout',
+          targetHostId: host?.relayHostId || host?.daemonHostId,
+          targetHostName: host?.name,
+          reason: errMessage,
+          extra: { grouped },
+        });
+      }
       const canAutoRecover = !workspaceCandidate
         && Boolean(host)
         && Boolean(onPrepareStreamHost)
@@ -633,7 +643,17 @@ const startEscalatedTargetRefresh = (sessionId: string): boolean => {
   });
   void Promise.race([requestTargets!(sessionId), timeoutPromise])
     .then(({ targets }) => { mounted.current && applyEscalatedTargets(sessionId, targets); })
-    .catch(() => { mounted.current && triggerControlRecover(true); })
+    .catch((cause) => {
+      const reason = cause instanceof Error ? cause.message : 'targets-timeout';
+      recordClientFailureTelemetry({
+        trigger: 'connect-timeout',
+        targetHostId: host?.relayHostId || host?.daemonHostId,
+        targetHostName: host?.name,
+        reason,
+        extra: { grouped, escalated: true },
+      });
+      mounted.current && triggerControlRecover(true);
+    })
     .finally(() => {
       timeoutId !== null && (window.clearTimeout(timeoutId), timeoutId = null);
       escalatingRef.current = false;

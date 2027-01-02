@@ -12,7 +12,14 @@ interface SignalMessage {
 }
 
 interface RelayHostEnvelope {
-  type: 'relay-ready' | 'relay-signal' | 'relay-peer-close' | 'relay-error' | 'directory-update' | 'global-network-policy-update';
+  type:
+    | 'relay-ready'
+    | 'relay-signal'
+    | 'relay-peer-close'
+    | 'relay-error'
+    | 'directory-update'
+    | 'global-network-policy-update'
+    | 'client-telemetry-events';
   peerId?: string;
   message?: SignalMessage;
   reason?: string;

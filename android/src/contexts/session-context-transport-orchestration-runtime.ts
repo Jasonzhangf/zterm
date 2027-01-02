@@ -89,6 +89,7 @@ import {
   markForegroundResumeWsSettled,
   markForegroundResumeWsState,
 } from '../lib/foreground-resume-telemetry';
+import { recordClientFailureTelemetry } from '../lib/client-failure-telemetry';
 import {
   SESSION_LIVE_BUFFER_ADMISSION_CHIPS,
   SESSION_LIVE_BUFFER_ADMISSION_TABLE,
@@ -248,6 +249,12 @@ __policyT2: for (const targetRuntime of options.targetRuntimes) {
                   }
                   connectingSinceBySocket.delete(liveSocket);
                   markForegroundResumeWsSettled({ ok: false, wsReadyState: liveSocket.readyState, reason: 'stale-connecting-watchdog' });
+                  recordClientFailureTelemetry({
+                    trigger: 'foreground-resume-timeout',
+                    reason: 'stale connecting transport on foreground resume',
+                    traversalDiagnostics: liveSocket.getDiagnostics?.(),
+                    extra: { targetKey: targetRuntime.key, viaWatchdog: true },
+                  });
                   options.submitTargetSocketFailure(
                     targetRuntime.key,
                     liveSocket,
@@ -293,6 +300,12 @@ __policyT2: for (const targetRuntime of options.targetRuntimes) {
       clearConnectingWatchdog(liveSocket);
       connectingSinceBySocket.delete(liveSocket);
       markForegroundResumeWsSettled({ ok: false, wsReadyState: liveSocket.readyState, reason: 'stale-connecting' });
+      recordClientFailureTelemetry({
+        trigger: 'foreground-resume-timeout',
+        reason: 'stale connecting transport on foreground resume',
+        traversalDiagnostics: liveSocket.getDiagnostics?.(),
+        extra: { targetKey: targetRuntime.key, viaWatchdog: false },
+      });
       options.submitTargetSocketFailure(
         targetRuntime.key,
         liveSocket,
@@ -733,6 +746,17 @@ return undefined;
     retryable?: boolean,
     reconnectOptions?: { immediate?: boolean; resetAttempt?: boolean },
   ) => {
+    const isTimeout = /timeout|timed out/i.test(message);
+    const sampleSessionId = options.readTargetTransportRuntime(targetKey)?.sessionIds?.[0];
+    const sampleHost = sampleSessionId ? options.readSessionTransportHost(sampleSessionId) : null;
+    recordClientFailureTelemetry({
+      trigger: isTimeout ? 'connect-timeout' : 'network-unreachable',
+      targetHostId: sampleHost?.relayHostId || sampleHost?.daemonHostId,
+      targetHostName: sampleHost?.name,
+      reason: message,
+      traversalDiagnostics: failedSocket.getDiagnostics?.(),
+      extra: { targetKey, retryable: retryable !== false },
+    });
     routeTargetSocketFailureRuntime({
       targetKey,
       failedSocket,
@@ -945,6 +969,14 @@ return undefined;
         options.refs.pendingSessionTransportOpenIntentsRef.current,
         sessionId,
       );
+      const host = options.readSessionTransportHost(sessionId);
+      recordClientFailureTelemetry({
+        trigger: 'connect-timeout',
+        targetHostId: host?.relayHostId || host?.daemonHostId,
+        targetHostName: host?.name,
+        reason: 'terminal mux channel open timeout',
+        traversalDiagnostics: options.readSessionTargetTerminalSocket(sessionId)?.getDiagnostics?.(),
+      });
       pending?.finalizeFailure('terminal mux channel open timeout', true);
     }, options.sessionHandshakeTimeoutMs);
   };
@@ -1043,6 +1075,14 @@ return undefined;
               options.refs.pendingSessionTransportOpenIntentsRef.current,
               intentOptions.sessionId,
             );
+            const host = options.readSessionTransportHost(intentOptions.sessionId);
+            recordClientFailureTelemetry({
+              trigger: 'connect-timeout',
+              targetHostId: host?.relayHostId || host?.daemonHostId,
+              targetHostName: host?.name,
+              reason: 'terminal mux channel ready timeout',
+              traversalDiagnostics: options.readSessionTargetTerminalSocket(intentOptions.sessionId)?.getDiagnostics?.(),
+            });
             pending?.finalizeFailure('terminal mux channel ready timeout', true);
           }, terminalReadyTimeoutMs);
         },
