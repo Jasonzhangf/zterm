@@ -159,6 +159,7 @@ interface ActiveRemoteWindowReceiverStream {
   sendVmicGlobal: RemoteAudioSendVmicFn | null;
   audioTrack: MediaStreamTrack | null;
   lastAudioStats: { atMs: number; bytesRecv: number } | null;
+  lastInputAtMs: number | null;
   mediaStream: MediaStream;
   overviewMediaStream: MediaStream | null;
   cleanupDone: boolean;
@@ -677,6 +678,7 @@ const entry: ActiveRemoteWindowReceiverStream = {
         sendVmicGlobal: null,
         audioTrack: null,
         lastAudioStats: null,
+        lastInputAtMs: null,
         mediaStream,
         overviewMediaStream: null,
         cleanupDone: false,
@@ -1164,6 +1166,7 @@ if ((!inbound)) return sample;
     let laneState = entry.laneStats.get(lane);
         if ((!laneState || !sameStatsIdentity(laneState, identity))) {
     laneState = { tracker: createReceiverStatsTracker(), identity };
+    if (entry.lastInputAtMs !== null) laneState.tracker.recordInput(entry.lastInputAtMs);
     entry.laneStats.set(lane, laneState);
     } else laneState.identity = identity;
     const tick = laneState.tracker.sample({
@@ -1273,6 +1276,17 @@ if ((bytesReceived === null && entry.framesSent === undefined && !peerDisconnect
 })();
 },
 
+    recordInput(streamId: string): boolean {
+      const entry = activeStreams.get(streamId.trim());
+      if (!entry || !isCurrent(entry)) return false;
+      const at = nowMs();
+      entry.lastInputAtMs = at;
+      for (const laneState of entry.laneStats.values()) {
+        laneState.tracker.recordInput(at);
+      }
+      return true;
+    },
+
     sendStreamInput(
       streamId: string,
       envelope: unknown,
@@ -1291,6 +1305,7 @@ if ((!entry || !isCurrent(entry))) return false;
           || (typeof preferredChannel.bufferedAmount === 'number' && preferredChannel.bufferedAmount >= DATA_CHANNEL_BUFFERED_LIMIT_BYTES))) return false;
   try {
           sendWireJsonFrame(preferredChannel, envelope as object);
+          runtime.recordInput(streamId);
           return true;
         } catch {
           return false;

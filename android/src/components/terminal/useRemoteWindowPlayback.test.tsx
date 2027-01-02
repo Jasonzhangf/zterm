@@ -1413,4 +1413,179 @@ describe('useRemoteWindowPlayback owner', () => {
       ),
     ).toBe('schedule');
   });
+
+  it('probes keyframe, rearms, and restarts on tick 4 when bytesReceived advances with flat framesDecoded', async () => {
+    vi.useFakeTimers();
+    const video = document.createElement('video');
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('rx-without-decode-fg');
+    const onProjectionError = vi.fn();
+    const requestKeyframe = vi.fn(() => true);
+    let bytes = 1_000;
+    const readMediaActivityRef = {
+      current: vi.fn(async () => ({
+        streamId: receiver.id,
+        lane: 'focus' as const,
+        mediaEpoch: 0,
+        trackId: 'rx-without-decode-fg-track',
+        bytesReceived: (bytes += 4_096),
+        framesDecoded: 10,
+        requestKeyframe,
+        sampledAtMs: Date.now(),
+      })),
+    };
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    const view = renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+      onProjectionError,
+      readMediaActivityRef,
+    }));
+
+    // Baseline sample (bytes=5096, framesDecoded=10)
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(requestKeyframe).not.toHaveBeenCalled();
+    expect(onProjectionError).not.toHaveBeenCalled();
+
+    // Tick 1 stall probes keyframe and rearms playback.
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(requestKeyframe).toHaveBeenCalledTimes(1);
+    expect(onProjectionError).not.toHaveBeenCalled();
+
+    // Ticks 2 & 3 continue observing without restarting.
+    for (let i = 0; i < 2; i += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(1_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+    expect(onProjectionError).not.toHaveBeenCalled();
+
+    // Tick 4 restarts stream.
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onProjectionError).toHaveBeenCalledTimes(1);
+    expect(onProjectionError).toHaveBeenCalledWith('remote window video decode stalled while receiving data');
+    view.unmount();
+    vi.useRealTimers();
+  });
+
+  it('restarts on tick 2 after foreground resume when bytesReceived advances with flat framesDecoded', async () => {
+    vi.useFakeTimers();
+    const video = document.createElement('video');
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('rx-without-decode-resumed');
+    const onProjectionError = vi.fn();
+    const requestKeyframe = vi.fn(() => true);
+    let bytes = 1_000;
+    const readMediaActivityRef = {
+      current: vi.fn(async () => ({
+        streamId: receiver.id,
+        lane: 'focus' as const,
+        mediaEpoch: 0,
+        trackId: 'rx-without-decode-resumed-track',
+        bytesReceived: (bytes += 4_096),
+        framesDecoded: 10,
+        requestKeyframe,
+        sampledAtMs: Date.now(),
+      })),
+    };
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    const view = renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+      onProjectionError,
+      readMediaActivityRef,
+    }));
+
+    act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
+    for (let i = 0; i < 4; i += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(500);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+    expect(requestKeyframe).toHaveBeenCalledTimes(1);
+    expect(onProjectionError).toHaveBeenCalledTimes(1);
+    expect(onProjectionError).toHaveBeenCalledWith('remote window video decode stalled after foreground resume');
+    view.unmount();
+    vi.useRealTimers();
+  });
+
+  it('does not trigger receive-without-decode for static quiet desktop or legacy peers without framesDecoded', async () => {
+    vi.useFakeTimers();
+    const video = document.createElement('video');
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('rx-quiet-and-legacy');
+    const onProjectionError = vi.fn();
+    let bytes = 1_000;
+    let includeFramesDecoded = true;
+    const readMediaActivityRef = {
+      current: vi.fn(async () => ({
+        streamId: receiver.id,
+        lane: 'focus' as const,
+        mediaEpoch: 0,
+        trackId: 'rx-quiet-and-legacy-track',
+        bytesReceived: includeFramesDecoded ? 1_000 : (bytes += 4_096),
+        ...(includeFramesDecoded ? { framesDecoded: 10 } : {}),
+        sampledAtMs: Date.now(),
+      })),
+    };
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    const view = renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+      onProjectionError,
+      readMediaActivityRef,
+    }));
+
+    for (let i = 0; i < 6; i += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(1_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+    expect(onProjectionError).not.toHaveBeenCalled();
+
+    includeFramesDecoded = false;
+    for (let i = 0; i < 6; i += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(1_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+    expect(onProjectionError).not.toHaveBeenCalled();
+    view.unmount();
+    vi.useRealTimers();
+  });
 });

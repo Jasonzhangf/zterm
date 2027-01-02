@@ -146,6 +146,59 @@ describe('receiver engine decode-stall recovery policy', () => {
       decisionId: 'decode-idle-static-vfr',
     });
   });
+
+  it('classifies advancing bytesReceived or packet loss with flat framesDecoded as decode-stalled and keeps static VFR healthy', () => {
+    const tracker = createReceiverStatsTracker();
+    tracker.sample({
+      counters: counters({ bytesReceived: 1_000, packetsReceived: 10, packetsLost: 0, framesReceived: 5, framesDecoded: 5 }),
+      nowMs: 0,
+      armed: true,
+    });
+    const actions: string[] = [];
+    for (let i = 1; i <= 6; i += 1) {
+      actions.push(tracker.sample({
+        counters: counters({
+          bytesReceived: 1_000 + i * 4_096,
+          packetsReceived: 10 + i * 4,
+          packetsLost: 0,
+          framesReceived: 5,
+          framesDecoded: 5,
+        }),
+        nowMs: i * 2_000,
+        armed: true,
+      }).action);
+    }
+    expect(actions).toEqual(['observe', 'request-keyframe', 'request-keyframe', 'request-keyframe', 'request-keyframe', 'escalate']);
+
+    const lossTracker = createReceiverStatsTracker();
+    lossTracker.sample({
+      counters: counters({ bytesReceived: 1_000, packetsReceived: 10, packetsLost: 0, framesReceived: 5, framesDecoded: 5 }),
+      nowMs: 0,
+      armed: true,
+    });
+    expect(lossTracker.sample({
+      counters: counters({ bytesReceived: 1_000, packetsReceived: 10, packetsLost: 5, framesReceived: 5, framesDecoded: 5 }),
+      nowMs: 1_000,
+      armed: true,
+    })).toMatchObject({ action: 'observe', mediaStalled: false, decisionId: 'stall-first-tick-observes' });
+    expect(lossTracker.sample({
+      counters: counters({ bytesReceived: 1_000, packetsReceived: 10, packetsLost: 10, framesReceived: 5, framesDecoded: 5 }),
+      nowMs: 2_000,
+      armed: true,
+    })).toMatchObject({ action: 'request-keyframe', mediaStalled: true, decisionId: 'stall-repeated-requests-keyframe' });
+
+    const staticTracker = createReceiverStatsTracker();
+    staticTracker.sample({
+      counters: counters({ bytesReceived: 1_000, packetsReceived: 10, packetsLost: 0, framesReceived: 5, framesDecoded: 5 }),
+      nowMs: 0,
+      armed: true,
+    });
+    expect(staticTracker.sample({
+      counters: counters({ bytesReceived: 1_000, packetsReceived: 10, packetsLost: 0, framesReceived: 5, framesDecoded: 5 }),
+      nowMs: 2_000,
+      armed: true,
+    })).toMatchObject({ action: 'reset', mediaStalled: false, decisionId: 'decode-idle-static-vfr' });
+  });
 });
 
 describe('receiver engine peer lifecycle', () => {
