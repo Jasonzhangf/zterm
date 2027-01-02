@@ -34,19 +34,19 @@ export function TargetDeviceCapsuleBar({
         flexDirection: 'column',
         gap: 8,
         padding: '10px 12px',
-        borderRadius: 10,
-        border: '1px solid rgba(96, 165, 250, 0.35)',
-        background: 'rgba(15, 23, 42, 0.96)',
+        borderRadius: 8,
+        border: '1px solid #252a30',
+        background: '#1b1f24',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <span style={{ fontSize: 12, color: '#cbd5e1', fontWeight: 500 }}>{heading}</span>
+        <span style={{ fontSize: 12, color: '#eceef0', fontWeight: 500 }}>{heading}</span>
         {onCancel ? (
           <button
             type="button"
             data-testid={`${testIdPrefix}-cancel`}
             className="mac-secondary-button"
-            style={{ fontSize: 11, padding: '2px 8px', minHeight: 22 }}
+            style={{ fontSize: 11, padding: '2px 8px', minHeight: 24 }}
             onClick={onCancel}
             disabled={busy}
           >
@@ -69,18 +69,15 @@ export function TargetDeviceCapsuleBar({
                 onSelectTarget(opt.id);
               }}
               style={{
-                padding: '5px 12px',
+                minHeight: 32,
+                padding: '0 12px',
                 borderRadius: 999,
                 fontSize: 12,
                 fontWeight: isLast ? 600 : 500,
                 cursor: busy ? 'wait' : 'pointer',
-                border: isLast
-                  ? '1px solid var(--shell-panelMuted)'
-                  : '1px solid rgba(148, 163, 184, 0.32)',
-                background: isLast
-                  ? 'rgba(59, 130, 246, 0.28)'
-                  : 'rgba(255, 255, 255, 0.06)',
-                color: isLast ? '#eff6ff' : '#e2e8f0',
+                border: isLast ? '1px solid #eceef0' : '1px solid #3b434c',
+                background: isLast ? '#2c3034' : '#14171a',
+                color: '#eceef0',
                 whiteSpace: 'nowrap',
               }}
             >

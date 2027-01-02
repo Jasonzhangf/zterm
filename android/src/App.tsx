@@ -22,10 +22,13 @@ import {
 import { rememberPlayingStream } from './pages/connections-page-helpers';
 import { createFileHubTransportPort, FileHubDrawer, type FileHubActiveTargetContext } from './pages/FileHubDrawer';
 import { QuickDropChoiceModal, type PendingQuickDropState } from './components/hub/QuickDropChoiceModal';
-import { QuickDropToast } from './components/hub/QuickDropToast';
+import { QuickDropToast, type QuickDropToastState } from './components/hub/QuickDropToast';
 import {
   buildHubTargetOptions,
-  readLastHubTarget } from './lib/quick-hub-client';
+  readHubLastSeenMs,
+  readLastHubTarget,
+  readQuickShareAutoHub,
+  writeHubLastSeenMs } from './lib/quick-hub-client';
 import {
   isAndroidShareIntentSupported,
   ShareIntent,
@@ -109,7 +112,12 @@ import {
   capturePanelScreenshotToGlobalClipboard,
   clipboardImageBase64ToFile,
 } from './lib/panel-screenshot-clipboard';
-import { uploadItemsToFileHubTarget } from './lib/quick-drop-executor';
+import {
+  dispatchQuickDropToTarget,
+  pullHubItemAndOpenOnDevice,
+  sharedPayloadToDropItems,
+  startFileHubArrivalPoll,
+  uploadItemsToFileHubTarget } from './lib/quick-drop-executor';
 import {
   captureActiveWorkspaceTabThumbnail,
   readWorkspaceTabThumbnails,
@@ -297,9 +305,22 @@ export function AppContent({
   const [pendingSuperHubDrop, setPendingSuperHubDrop] = useState<PendingQuickDropState | null>(null);
   const [quickDropLastTarget, setQuickDropLastTarget] = useState<string>(() => readLastHubTarget());
   const [quickDropBusy, setQuickDropBusy] = useState(false);
-  const [quickDropToast, setQuickDropToast] = useState<{ message: string; tone: 'info' | 'success' | 'error'; autoHideMs?: number } | null>(null);
-  const showQuickDropToast = useCallback((message: string, tone: 'info' | 'success' | 'error', autoHideMs = 4500) => {
-    setQuickDropToast({ message, tone, autoHideMs });
+  const [hubUnreadCount, setHubUnreadCount] = useState(0);
+  const lastNotifiedDirectItemIdRef = useRef('');
+  const incomingShareHandlerRef = useRef<((payload: SharedIntentPayload) => void) | null>(null);
+  const [quickDropToast, setQuickDropToast] = useState<QuickDropToastState | null>(null);
+  const showQuickDropToast = useCallback((
+    message: string,
+    tone: 'info' | 'success' | 'error',
+    autoHideMs = 4500,
+    action?: { readonly label: string; readonly onAction: () => void },
+  ) => {
+    setQuickDropToast({
+      message,
+      tone,
+      autoHideMs,
+      ...(action ? { actionLabel: action.label, onAction: action.onAction } : {}),
+    });
   }, []);
   const dismissQuickDropToast = useCallback((message: string) => {
     setQuickDropToast((cur) => (cur?.message === message ? null : cur));
@@ -309,14 +330,12 @@ let disposed = false;
 void ShareIntent.getPendingShare()
       .then((res) => {
                 if ((!disposed && res?.share)) {
-        setPendingSharedPayload(res.share);
-        setFileHubOpen(true);
+          incomingShareHandlerRef.current?.(res.share);
         }
       })
       .catch(() => undefined);
 const handlePromise = ShareIntent.addListener('shareReceived', (payload) => (disposed) ? undefined : (() => {
-setPendingSharedPayload(payload);
-setFileHubOpen(true);
+  incomingShareHandlerRef.current?.(payload);
 })()).catch(() => null);
 return () => {
       disposed = true;
@@ -2159,6 +2178,104 @@ workspacePickerOriginRef.current = null;
   const workspaceBackHasOverlayToDismiss = Boolean(
     appDialog || fileHubOpen || clipboardHubOpen || floatingEntity.mode === 'expanded',
   );
+  const currentSourceDeviceLabel = typeof navigator !== 'undefined' && /OpenHarmony|HarmonyOS/i.test(navigator.userAgent)
+    ? 'HarmonyOS'
+    : (isAndroidShareIntentSupported() ? 'Android' : 'Web');
+  const hubRelayDeviceOptions = useMemo(
+    () => relayDevices.map((d) => ({
+      deviceId: d.deviceId,
+      deviceName: d.deviceName,
+      connected: Boolean(d.client?.connected || d.daemon?.connected),
+    })),
+    [relayDevices],
+  );
+  const hubTargetOptions = useMemo(
+    () => buildHubTargetOptions(homeSavedConnections, hubRelayDeviceOptions),
+    [homeSavedConnections, hubRelayDeviceOptions],
+  );
+  incomingShareHandlerRef.current = (payload: SharedIntentPayload) => {
+    const items = sharedPayloadToDropItems(payload);
+    if (items.length === 0) return;
+    if (readQuickShareAutoHub()) {
+      setQuickDropBusy(true);
+      showQuickDropToast(`正在发 ${items.length} 项到中转站...`, 'info', 0);
+      void dispatchQuickDropToTarget({
+        transport: fileHubTransport,
+        hosts: homeSavedConnections,
+        targetOptions: hubTargetOptions,
+        items,
+        targetId: 'all',
+        sourceDevice: currentSourceDeviceLabel,
+        onProgress: (text) => showQuickDropToast(text, 'info', 0),
+      }).then((res) => {
+        showQuickDropToast(
+          `已发 ${res.count} 项到中转站`,
+          'success',
+          5000,
+          { label: '打开中转站', onAction: () => { setFileHubOpen(true); writeHubLastSeenMs(Date.now()); setHubUnreadCount(0); } },
+        );
+      }).catch((err: unknown) => {
+        showQuickDropToast(`发送失败：${err instanceof Error ? err.message : String(err)}`, 'error', 6000);
+      }).finally(() => {
+        setQuickDropBusy(false);
+      });
+      return;
+    }
+    setPendingSuperHubDrop({
+      items,
+      forceHubOnly: true,
+      showHubPicker: true,
+      origin: 'os-share',
+    });
+  };
+  useEffect(() => {
+    if (fileHubOpen) {
+      writeHubLastSeenMs(Date.now());
+      setHubUnreadCount(0);
+    }
+  }, [fileHubOpen]);
+  useEffect(() => {
+    if (fileHubOpen || homeSavedConnections.length === 0) return undefined;
+    return startFileHubArrivalPoll({
+      transport: fileHubTransport,
+      hosts: homeSavedConnections,
+      getLastSeenMs: readHubLastSeenMs,
+      subscribeForeground: subscribeNativeForegroundResume,
+      onResult: (res) => {
+        setHubUnreadCount(res.unreadCount);
+        const direct = res.latestDirectItem;
+        if (direct && res.storageHost && direct.itemId !== lastNotifiedDirectItemIdRef.current) {
+          lastNotifiedDirectItemIdRef.current = direct.itemId;
+          const host = res.storageHost;
+          const root = res.hubRoot;
+          showQuickDropToast(
+            `收到 ${direct.sourceDevice} 发来的 ${direct.fileName}`,
+            'info',
+            8000,
+            {
+              label: '保存并打开',
+              onAction: () => {
+                showQuickDropToast(`正在接收 ${direct.fileName}...`, 'info', 0);
+                void pullHubItemAndOpenOnDevice({
+                  transport: fileHubTransport,
+                  storageHost: host,
+                  hubRoot: root,
+                  item: direct,
+                }).then((openRes) => {
+                  showQuickDropToast(
+                    openRes.ok ? `已保存并打开：${direct.fileName}` : `打开失败：${openRes.error || '未知错误'}`,
+                    openRes.ok ? 'success' : 'error',
+                  );
+                }).catch((err: unknown) => {
+                  showQuickDropToast(`接收失败：${err instanceof Error ? err.message : String(err)}`, 'error', 6000);
+                });
+              },
+            },
+          );
+        }
+      },
+    });
+  }, [fileHubOpen, fileHubTransport, homeSavedConnections, showQuickDropToast]);
   const handleDismissWorkspaceBackOverlay = useCallback(() => {
     if (appDialog) {
       setAppDialog(null);
@@ -2873,18 +2990,10 @@ if ((!origin)) return;
           state={pendingSuperHubDrop}
           activeRemoteSessionId={(activeStreamSession ?? terminalActiveSession)?.id ?? null}
           hosts={homeSavedConnections}
-          targetOptions={buildHubTargetOptions(
-            homeSavedConnections,
-            relayDevices.map((d) => ({
-              deviceId: d.deviceId,
-              deviceName: d.deviceName,
-              connected: Boolean(d.client?.connected || d.daemon?.connected) })),
-          )}
+          targetOptions={hubTargetOptions}
           lastTargetId={quickDropLastTarget}
           busy={quickDropBusy}
-          sourceDevice={typeof navigator !== 'undefined' && /OpenHarmony|HarmonyOS/i.test(navigator.userAgent)
-            ? 'HarmonyOS'
-            : (isAndroidShareIntentSupported() ? 'Android' : 'Web')}
+          sourceDevice={currentSourceDeviceLabel}
           transport={fileHubTransport}
           onUpdateState={setPendingSuperHubDrop}
           onUpdateLastTarget={setQuickDropLastTarget}
@@ -2893,9 +3002,14 @@ if ((!origin)) return;
           onSendTerminalText={sendFocusedTerminalInput}
         />
       ) : null}
-      {pageState.kind === 'terminal' && !workspacePickerOpen && !fileHubOpen && !clipboardHubOpen && !shellOverlayBlocked && (
+      {!workspacePickerOpen && !fileHubOpen && !clipboardHubOpen && !shellOverlayBlocked && (
         <HubFloatingOrb
-          onOpenHub={() => setFileHubOpen(true)}
+          badgeCount={hubUnreadCount}
+          onOpenHub={() => {
+            writeHubLastSeenMs(Date.now());
+            setHubUnreadCount(0);
+            setFileHubOpen(true);
+          }}
           onDropFiles={(files) => {
             const dropped: ResolvedSuperHubDropItem[] = files.map((file, idx) => ({
               id: `orb-drop-${Date.now()}-${idx}`,
@@ -2907,13 +3021,15 @@ if ((!origin)) return;
             setPendingSuperHubDrop({
               items: dropped,
               forceHubOnly: true,
-              showHubPicker: true });
+              showHubPicker: true,
+              origin: 'orb-drop' });
           }}
         />
       )}
       <FileHubDrawer
         open={fileHubOpen}
         hosts={homeSavedConnections}
+        relayDevices={hubRelayDeviceOptions}
         transport={fileHubTransport}
         activeTarget={activeFileHubTarget}
         initialSharedPayload={pendingSharedPayload}

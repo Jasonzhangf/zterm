@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const LOCAL_TMUX_EVENT = 'zterm:local-tmux-event';
 type LocalTmuxPayload = { clientId: string; message: unknown };
 type LocalTmuxConnectPayload = { clientId: string; sessionName: string; cols: number; rows: number; mode?: 'active' | 'idle' };
@@ -262,6 +262,27 @@ contextBridge.exposeInMainWorld('ztermMac', {
     configGet: () => ipcRenderer.invoke('zterm:file-hub:config-get'),
     configSet: (payload: { deviceId?: string; rootPath?: string; shareDirName?: string; localMountRoot?: string }) =>
       ipcRenderer.invoke('zterm:file-hub:config-set', payload),
+    getPathForFile: (file: File) => {
+      try {
+        return webUtils.getPathForFile(file);
+      } catch {
+        return '';
+      }
+    },
+    stageDrop: (paths: string[]) => ipcRenderer.invoke('zterm:file-hub:stage-drop', { paths }),
+    recentInbox: () => ipcRenderer.invoke('zterm:file-hub:recent-inbox'),
+    toggleOrb: () => ipcRenderer.invoke('zterm:file-hub:toggle-orb'),
+    clearBadge: () => ipcRenderer.invoke('zterm:file-hub:clear-badge'),
+    onStagedDrop: (listener: (payload: { paths: string[] }) => void) => {
+      const handler = (_event: unknown, payload: { paths: string[] }) => listener(payload);
+      ipcRenderer.on('zterm:file-hub:staged-drop', handler);
+      return () => ipcRenderer.removeListener('zterm:file-hub:staged-drop', handler);
+    },
+    onInboxArrived: (listener: (payload: { items: Array<{ fileName: string; localPath: string; bytes: number; arrivedAtMs: number }> }) => void) => {
+      const handler = (_event: unknown, payload: { items: Array<{ fileName: string; localPath: string; bytes: number; arrivedAtMs: number }> }) => listener(payload);
+      ipcRenderer.on('zterm:file-hub:inbox-arrived', handler);
+      return () => ipcRenderer.removeListener('zterm:file-hub:inbox-arrived', handler);
+    },
   },
   clipboardHub: {
     list: () => ipcRenderer.invoke('zterm:clipboard-hub:list'),

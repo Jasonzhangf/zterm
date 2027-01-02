@@ -15,9 +15,15 @@ import {
   saveWindowsWindowState,
   type PersistedWindowsWindowState,
 } from './window-state-store.js';
+import { registerWindowsFileHubIpcHandlers } from './file-hub-bridge.js';
+import {
+  createWindowsHubFloatingOrbController,
+  type WindowsHubFloatingOrbController,
+} from './hub-floating-orb.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 let mainWindow: BrowserWindow | null = null;
+let hubOrbController: WindowsHubFloatingOrbController | null = null;
 let windowStateTimer: ReturnType<typeof setTimeout> | null = null;
 let lastNormalBounds: PersistedWindowsWindowState['bounds'] | null = null;
 let desktopGatewayGeneration = 0;
@@ -103,13 +109,32 @@ registerWindowsFileSystemGatewayCommands(desktopCommandHandler, {
   showOpenDialog: (options) => dialog.showOpenDialog(options),
 });
 ipcMain.handle(DESKTOP_GATEWAY_COMMAND_CHANNEL, (_event, wire) => desktopCommandHandler.execute(wire));
+registerWindowsFileHubIpcHandlers(() => hubOrbController);
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'File', submenu: [{ role: 'quit' }] },
-    { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
+    {
+      label: 'View',
+      submenu: [
+        { role: 'reload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { label: '显示/隐藏中转站浮窗', click: () => hubOrbController?.toggleOrb() },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+      ],
+    },
   ]));
   createMainWindow();
+  hubOrbController = createWindowsHubFloatingOrbController({
+    statePath: path.join(app.getPath('userData'), 'hub-orb-state.json'),
+    preloadPath: path.join(__dirname, 'preload.cjs'),
+    rendererIndexPath: path.join(__dirname, '../../dist/index.html'),
+    getDevServerUrl: () => process.env.VITE_DEV_SERVER_URL?.trim() || null,
+  });
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
   });
@@ -121,6 +146,12 @@ app.on('before-quit', () => {
     windowStateTimer = null;
   }
   if (mainWindow && !mainWindow.isDestroyed()) captureAndSaveWindowState(mainWindow);
+  hubOrbController?.dispose();
+  hubOrbController = null;
 });
 
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => {
+  hubOrbController?.dispose();
+  hubOrbController = null;
+  app.quit();
+});

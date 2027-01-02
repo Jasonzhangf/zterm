@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  DEFAULT_DIRECT_INBOX_DIR,
   DEFAULT_FILE_HUB_TTL_MS,
   FILE_HUB_MANIFEST_NAME,
   FILE_HUB_SHARE_DIR_NAME,
   buildBearerAuthHeader,
+  decideHubTargetSendMode,
   isLoopbackHost,
   isPrivateLanIpv4EndpointHost,
   isTailscaleEndpointHost,
@@ -165,6 +167,7 @@ export interface FileHubDrawerProps {
   onConsumeInitialShared?: () => void;
   initialDroppedItems?: readonly ResolvedSuperHubDropItem[] | null;
   onConsumeInitialDropped?: () => void;
+  relayDevices?: readonly { readonly deviceId: string; readonly deviceName: string; readonly connected?: boolean }[];
   onOpenSettings?: () => void;
   onOpenClipboard?: () => void;
   onClose: () => void;
@@ -491,6 +494,7 @@ export function FileHubDrawer({
   hosts,
   transport,
   activeTarget,
+  relayDevices,
   initialSharedPayload,
   onConsumeInitialShared,
   initialDroppedItems,
@@ -549,13 +553,13 @@ export function FileHubDrawer({
   const targetOptions = useMemo(
     () => buildHubTargetOptions(
       hosts,
-      directoryDevices.map((d) => ({
+      relayDevices ?? directoryDevices.map((d) => ({
         deviceId: d.deviceId,
         deviceName: d.deviceName,
         connected: Boolean(d.client?.connected || d.daemon?.presence?.connected),
       })),
     ),
-    [hosts, directoryDevices],
+    [hosts, relayDevices, directoryDevices],
   );
   const currentDeviceKeys = useMemo(() => getCurrentDeviceKeys(), []);
 
@@ -763,7 +767,63 @@ export function FileHubDrawer({
     setLastTargetId(targetId);
     setUploading(true);
     setErrorText(null);
-    const targetLabel = targetOptions.find((t) => t.id === targetId)?.label ?? targetId;
+    const targetOption = targetOptions.find((t) => t.id === targetId) ?? null;
+    const targetLabel = targetOption?.label ?? targetId;
+    const isHubTarget = Boolean(targetOption?.isHub) || targetId === 'all' || targetId === '*';
+    const directHost = isHubTarget ? null : (
+      (targetOption?.hostId ? hosts.find((h) => h.id === targetOption.hostId) : undefined)
+      ?? hosts.find((h) =>
+        [h.relayDeviceId, h.daemonHostId, h.id, h.name]
+          .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+          .some((v) => v.trim().toLowerCase() === targetId.trim().toLowerCase()),
+      )
+      ?? null
+    );
+    const sendDecision = decideHubTargetSendMode({
+      isHubTarget,
+      targetOnline: isHubTarget ? true : targetOption?.online !== false,
+      hasDirectHost: Boolean(directHost),
+    });
+    if (sendDecision.mode === 'direct-peer-host' && directHost) {
+      setStatusText(`正在直传 ${filesToSend.length} 个文件至 ${targetLabel}...`);
+      try {
+        const directSessionId = await transport.prepareHostSession(directHost);
+        for (const pending of filesToSend) {
+          const readSlice = async (offset: number, length: number): Promise<string> => {
+            if (pending.cachePath) {
+              const chunk = await ShareIntent.readSharedFileChunk({
+                cachePath: pending.cachePath,
+                offset,
+                length,
+              });
+              return chunk.dataBase64;
+            }
+            if (pending.browserFile) {
+              const buf = await pending.browserFile.slice(offset, offset + length).arrayBuffer();
+              return uint8ToBase64(new Uint8Array(buf));
+            }
+            return '';
+          };
+          await uploadHubChunksViaTransport(
+            transport,
+            directSessionId,
+            DEFAULT_DIRECT_INBOX_DIR,
+            pending.fileName,
+            pending.bytes,
+            readSlice,
+            { avoidOverwrite: true },
+          );
+          if (pending.cachePath) {
+            await ShareIntent.clearSharedFile({ cachePath: pending.cachePath }).catch(() => undefined);
+          }
+        }
+        setPendingSendFiles([]);
+        setStatusText(`已直传 ${filesToSend.length} 个文件至 ${targetLabel}（${DEFAULT_DIRECT_INBOX_DIR}）`);
+        return;
+      } catch {
+        setStatusText(`直传未通，改存中转站（${targetLabel}）...`);
+      }
+    }
     setStatusText(`正在发送 ${filesToSend.length} 个文件至 ${targetLabel}...`);
     const normalizedTargets = normalizeHubTargetIds(targetId);
     try {

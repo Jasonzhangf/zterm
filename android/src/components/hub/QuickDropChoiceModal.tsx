@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { MinimalIcon } from '../ambient';
 import { HubTargetCapsuleBar, type HubTargetOption } from './HubTargetCapsuleBar';
 import {
@@ -6,9 +7,14 @@ import {
   remoteWindowDirectDropChannel,
   type ResolvedSuperHubDropItem,
 } from '../../lib/harmony-drop-bridge';
-import { writeLastHubTarget } from '../../lib/quick-hub-client';
 import {
-  uploadItemsToFileHubTarget,
+  readQuickShareAutoHub,
+  writeLastHubTarget,
+  writeQuickShareAutoHub,
+} from '../../lib/quick-hub-client';
+import {
+  REMOTE_DROP_INBOX_DIR,
+  dispatchQuickDropToTarget,
   uploadItemsToRemoteInboxAndGetPaths,
   uploadItemsToRemoteInboxAndOpen,
 } from '../../lib/quick-drop-executor';
@@ -19,6 +25,7 @@ export interface PendingQuickDropState {
   readonly items: ResolvedSuperHubDropItem[];
   readonly forceHubOnly: boolean;
   readonly showHubPicker: boolean;
+  readonly origin?: 'drop' | 'os-share' | 'orb-drop';
 }
 
 export interface QuickDropChoiceModalProps {
@@ -67,6 +74,11 @@ export function QuickDropChoiceModal({
   const hasRemotePanel = !state.forceHubOnly
     && (hasActiveRemoteWindowDropTarget() || Boolean(activeRemoteSessionId));
   const showCapsulePicker = state.showHubPicker || !hasRemotePanel;
+  const [autoHubEnabled, setAutoHubEnabled] = useState<boolean>(() => readQuickShareAutoHub());
+  const isOsShare = state.origin === 'os-share';
+  const headingText = isOsShare
+    ? `准备发送 ${state.items.length} 项内容`
+    : `已拖入 ${state.items.length} 项内容`;
 
   return (
     <div
@@ -88,9 +100,9 @@ export function QuickDropChoiceModal({
         style={{
           width: 'min(100%, 380px)',
           borderRadius: 10,
-          border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.16))',
-          background: 'var(--zterm-panel-surface, #111827)',
-          color: 'var(--zterm-panel-text, #f8fafc)',
+          border: '1px solid var(--zterm-panel-border, #252a30)',
+          background: 'var(--zterm-panel-surface, #14171a)',
+          color: 'var(--zterm-panel-text, #eceef0)',
           padding: 16,
           display: 'flex',
           flexDirection: 'column',
@@ -98,7 +110,7 @@ export function QuickDropChoiceModal({
         }}
       >
         <div style={{ fontSize: 15, fontWeight: 600 }}>
-          {`已拖入 ${state.items.length} 项内容`}
+          {headingText}
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 150, overflowY: 'auto' }}>
           {state.items.map((item) => (
@@ -113,41 +125,79 @@ export function QuickDropChoiceModal({
           ))}
         </div>
         {showCapsulePicker ? (
-          <HubTargetCapsuleBar
-            testId="superhub-drop-hub-capsule-bar"
-            targets={targetOptions}
-            lastTargetId={lastTargetId}
-            busy={busy}
-            title="选择中转站目标（点一下立即发送）"
-            onSelectTarget={(targetId) => {
-              const items = state.items;
-              writeLastHubTarget(targetId);
-              onUpdateLastTarget(targetId);
-              onUpdateState(null);
-              onSetBusy(true);
-              const targetLabel = targetOptions.find((t) => t.id === targetId)?.label ?? targetId;
-              onShowToast(`正在发送到中转站（${targetLabel}）...`, 'info', 0);
-              void uploadItemsToFileHubTarget({
-                transport,
-                hosts,
-                items,
-                targetId,
-                sourceDevice,
-                onProgress: (text) => onShowToast(text, 'info', 0),
-              }).then(({ count }) => {
-                onShowToast(`已发送 ${count} 个文件到中转站（${targetLabel}）`, 'success');
-              }).catch((err: unknown) => {
-                onShowToast(`发送失败：${err instanceof Error ? err.message : String(err)}`, 'error', 6000);
-              }).finally(() => {
-                revokePreviewUrls(items);
-                onSetBusy(false);
-              });
-            }}
-            onCancel={() => {
-              revokePreviewUrls(state.items);
-              onUpdateState(null);
-            }}
-          />
+          <>
+            <HubTargetCapsuleBar
+              testId="superhub-drop-hub-capsule-bar"
+              targets={targetOptions}
+              lastTargetId={lastTargetId}
+              busy={busy}
+              title="选择目标（点一下立即发送）"
+              onSelectTarget={(targetId) => {
+                const items = state.items;
+                writeLastHubTarget(targetId);
+                onUpdateLastTarget(targetId);
+                onUpdateState(null);
+                onSetBusy(true);
+                const targetLabel = targetOptions.find((t) => t.id === targetId)?.label ?? targetId;
+                onShowToast(`正在发送至 ${targetLabel}...`, 'info', 0);
+                void dispatchQuickDropToTarget({
+                  transport,
+                  hosts,
+                  targetOptions,
+                  items,
+                  targetId,
+                  sourceDevice,
+                  onProgress: (text) => onShowToast(text, 'info', 0),
+                }).then((res) => {
+                  const toastText = res.mode === 'direct-peer-host'
+                    ? `已直传 ${res.count} 项至 ${res.targetLabel}（${REMOTE_DROP_INBOX_DIR}）`
+                    : res.mode === 'hub-shared'
+                      ? `已发 ${res.count} 项到中转站（任意设备可拉取）`
+                      : res.mode === 'hub-targeted-push'
+                        ? `已发 ${res.count} 项给 ${res.targetLabel}（对方浮窗可一键保存）`
+                        : res.fallbackFromDirectError
+                          ? `${res.targetLabel} 直传未通，已暂存中转站（上线可拉取）`
+                          : `${res.targetLabel} 当前离线，已暂存中转站（上线可拉取）`;
+                  onShowToast(toastText, 'success');
+                }).catch((err: unknown) => {
+                  onShowToast(`发送失败：${err instanceof Error ? err.message : String(err)}`, 'error', 6000);
+                }).finally(() => {
+                  revokePreviewUrls(items);
+                  onSetBusy(false);
+                });
+              }}
+              onCancel={() => {
+                revokePreviewUrls(state.items);
+                onUpdateState(null);
+              }}
+            />
+            {isOsShare ? (
+              <label
+                data-testid="os-share-auto-hub-toggle"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  fontSize: 12,
+                  color: 'var(--zterm-panel-muted, #9aa1aa)',
+                  cursor: 'pointer',
+                  userSelect: 'none',
+                  padding: '2px 2px 0',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={autoHubEnabled}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setAutoHubEnabled(next);
+                    writeQuickShareAutoHub(next);
+                  }}
+                />
+                <span>下次系统分享直接发中转站</span>
+              </label>
+            ) : null}
+          </>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <button

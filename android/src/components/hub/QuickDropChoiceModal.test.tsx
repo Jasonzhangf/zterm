@@ -175,4 +175,44 @@ describe('QuickDropChoiceModal', () => {
       expect(window.localStorage.getItem(LAST_HUB_TARGET_STORAGE_KEY)).toBe('MacStudio');
     });
   });
+
+  it('dispatches direct-peer-host upload for online host and renders auto-hub toggle on os-share origin', async () => {
+    const { transport, sent } = makeMockTransport();
+    const onShowToast = vi.fn();
+    const file = new File(['abc'], 'photo.png', { type: 'image/png' });
+
+    render(
+      <QuickDropChoiceModal
+        state={{
+          items: [{ id: '1', kind: 'image', label: 'photo.png', file, mimeType: file.type, size: file.size }],
+          forceHubOnly: true,
+          showHubPicker: true,
+          origin: 'os-share',
+        }}
+        activeRemoteSessionId={null}
+        hosts={[makeHost('h-mac', 'MacStudio', '100.77.11.2')]}
+        targetOptions={[
+          { id: 'all', label: '中转站', online: true, isHub: true },
+          { id: 'MacStudio', label: 'MacStudio', online: true, isHub: false, hostId: 'h-mac' },
+        ]}
+        lastTargetId="all"
+        busy={false}
+        sourceDevice="Android"
+        transport={transport}
+        onUpdateState={vi.fn()}
+        onUpdateLastTarget={vi.fn()}
+        onSetBusy={vi.fn()}
+        onShowToast={onShowToast}
+        onSendTerminalText={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('os-share-auto-hub-toggle')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('hub-target-capsule-MacStudio'));
+
+    await waitFor(() => {
+      expect(sent.some((m) => m.type === 'file-upload-start' && (m.payload as Record<string, unknown>).targetDir === '~/Downloads/zterm-inbox')).toBe(true);
+      expect(onShowToast).toHaveBeenCalledWith(expect.stringContaining('已直传 1 项至 MacStudio'), 'success');
+    });
+  });
 });

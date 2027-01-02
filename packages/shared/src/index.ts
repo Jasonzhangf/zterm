@@ -133,4 +133,5 @@ export * from './terminal/tui-preview-canvas';
 export * from './remote-window/android-host-controls';
 export * from './remote-window/render-port-registry';
 export * from './file-hub/quick-transfer-policy';
+export * from './file-hub/format-bytes';
 export * from './connection/local-network-endpoints';

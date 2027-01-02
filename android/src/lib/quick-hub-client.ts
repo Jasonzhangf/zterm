@@ -1,3 +1,4 @@
+import { formatFileHubBytes } from '@zterm/shared';
 import { getBrowserStorage } from './browser-storage';
 import {
   isAndroidNativeDownloadSupported,
@@ -10,9 +11,13 @@ export interface HubTargetOption {
   readonly id: string;
   readonly label: string;
   readonly online?: boolean;
+  readonly isHub?: boolean;
+  readonly hostId?: string;
 }
 
 export const LAST_HUB_TARGET_STORAGE_KEY = 'zterm:file-hub-last-target:v1';
+export const QUICK_SHARE_AUTO_HUB_STORAGE_KEY = 'zterm:quick-share:auto-hub:v1';
+export const HUB_LAST_SEEN_MS_STORAGE_KEY = 'zterm:file-hub:last-seen-ms:v1';
 
 interface HarmonyFileBridgeNative {
   saveFileBase64?: (fileName: string, dataBase64: string, mimeType: string) => string;
@@ -54,6 +59,41 @@ export function writeLastHubTarget(targetId: string): void {
   const normalized = targetId.trim() || 'all';
   try {
     getBrowserStorage()?.setItem(LAST_HUB_TARGET_STORAGE_KEY, normalized);
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function readQuickShareAutoHub(): boolean {
+  try {
+    return getBrowserStorage()?.getItem(QUICK_SHARE_AUTO_HUB_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeQuickShareAutoHub(enabled: boolean): void {
+  try {
+    getBrowserStorage()?.setItem(QUICK_SHARE_AUTO_HUB_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function readHubLastSeenMs(): number {
+  try {
+    const raw = getBrowserStorage()?.getItem(HUB_LAST_SEEN_MS_STORAGE_KEY) ?? '';
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function writeHubLastSeenMs(ms: number): void {
+  try {
+    const safe = Number.isFinite(ms) && ms > 0 ? Math.floor(ms) : Date.now();
+    getBrowserStorage()?.setItem(HUB_LAST_SEEN_MS_STORAGE_KEY, String(safe));
   } catch {
     // ignore storage quota errors
   }
@@ -132,25 +172,50 @@ export function buildHubTargetOptions(
   relayDeviceNames?: readonly { readonly deviceId: string; readonly deviceName: string; readonly connected?: boolean }[],
 ): HubTargetOption[] {
   const seen = new Set<string>(['all']);
-  const options: HubTargetOption[] = [{ id: 'all', label: '全部设备', online: true }];
+  const relayList = relayDeviceNames ?? [];
+  const hasRelayDirectory = relayList.length > 0;
+  const hubOption: HubTargetOption = { id: 'all', label: '中转站', online: true, isHub: true };
+  const peers: HubTargetOption[] = [];
+
+  const findRelayMatch = (host: Host) => {
+    const keys = [host.relayDeviceId, host.daemonHostId, host.name, host.id]
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      .map((v) => v.trim().toLowerCase());
+    return relayList.find((dev) => {
+      const devId = dev.deviceId.trim().toLowerCase();
+      const devName = dev.deviceName.trim().toLowerCase();
+      return keys.includes(devId) || (devName.length > 0 && keys.includes(devName));
+    });
+  };
+
   for (const host of hosts) {
     const label = host.name.trim() || host.daemonHostId?.trim() || host.id.trim();
     const id = host.relayDeviceId?.trim() || host.daemonHostId?.trim() || host.name.trim() || host.id.trim();
     const dedupeKey = id.toLowerCase();
     if (id && label && !seen.has(dedupeKey)) {
       seen.add(dedupeKey);
-      options.push({ id, label, online: true });
+      const relayMatch = findRelayMatch(host);
+      const online = relayMatch
+        ? relayMatch.connected !== false
+        : !hasRelayDirectory;
+      peers.push({ id, label, online, isHub: false, hostId: host.id });
     }
   }
-  for (const dev of relayDeviceNames ?? []) {
+  for (const dev of relayList) {
     const id = dev.deviceName.trim() || dev.deviceId.trim();
     const dedupeKey = id.toLowerCase();
-    if (dev.connected !== false && id && !seen.has(dedupeKey)) {
+    if (id && !seen.has(dedupeKey)) {
       seen.add(dedupeKey);
-      options.push({ id, label: dev.deviceName.trim() || dev.deviceId.trim(), online: true });
+      peers.push({
+        id,
+        label: dev.deviceName.trim() || dev.deviceId.trim(),
+        online: dev.connected !== false,
+        isHub: false,
+      });
     }
   }
-  return options;
+  peers.sort((a, b) => Number(Boolean(b.online)) - Number(Boolean(a.online)));
+  return [hubOption, ...peers];
 }
 
 function parseJsonSafe<T>(raw: string | undefined): T | null {
@@ -256,8 +321,5 @@ export function normalizeHubTargetIds(targetId: string): string[] {
 }
 
 export function formatHubBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, bytes)} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  return formatFileHubBytes(bytes);
 }

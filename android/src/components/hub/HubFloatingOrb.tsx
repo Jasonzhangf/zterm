@@ -100,7 +100,15 @@ return undefined;
     dragStateRef.current = null;
         if ((drag?.moved)) {
       suppressClickRef.current = true;
-      persistPos(pos);
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
+      setPos((cur) => {
+        const snapped = {
+          left: (cur.left + ORB_SIZE_PX / 2) < vw / 2 ? 12 : Math.max(12, vw - ORB_SIZE_PX - 12),
+          top: cur.top,
+        };
+        persistPos(snapped);
+        return snapped;
+      });
       window.setTimeout(() => {
         suppressClickRef.current = false;
       }, 120);
@@ -160,13 +168,13 @@ return undefined;
         alignItems: 'center',
         justifyContent: 'center',
         border: dragHover
-          ? '2px solid var(--zterm-panel-active-text)'
-          : '1px solid rgba(255, 255, 255, 0.28)',
+          ? '1px solid #eceef0'
+          : '1px solid #3b434c',
         background: dragHover
-          ? 'var(--zterm-panel-active)'
-          : 'rgba(30, 41, 59, 0.92)',
-        color: '#f8fafc',
-        transition: 'background 140ms ease',
+          ? '#2c3034'
+          : '#1b1f24',
+        color: '#eceef0',
+        transition: 'background 140ms cubic-bezier(0.2, 0, 0, 1)',
         touchAction: 'none',
         cursor: 'grab',
         fontSize: 11,
@@ -177,6 +185,7 @@ return undefined;
       <span>{dragHover ? '吸入' : '中转'}</span>
       {badgeCount > 0 && !dragHover ? (
         <span
+          data-testid="hub-floating-orb-badge"
           style={{
             position: 'absolute',
             top: -3,
@@ -184,9 +193,10 @@ return undefined;
             minWidth: 16,
             height: 16,
             borderRadius: 999,
-            background: 'var(--zterm-panel-active-text)',
-            color: 'var(--zterm-panel-active)',
+            background: '#63c79b',
+            color: '#0d0f11',
             fontSize: 11,
+            fontWeight: 600,
             lineHeight: '16px',
             padding: '0 4px',
           }}

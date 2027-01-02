@@ -53,6 +53,7 @@ export interface UnifiedTransferHubDrawerProps {
   hasActiveTarget?: boolean;
   activeTargetTitle?: string;
   localDeviceName?: string;
+  popoverMode?: boolean;
 }
 
 interface TransferHubTabDefinition {
@@ -142,6 +143,7 @@ export function UnifiedTransferHubDrawer({
   hasActiveTarget = true,
   activeTargetTitle,
   localDeviceName,
+  popoverMode = false,
 }: UnifiedTransferHubDrawerProps) {
 const [activeTab, setActiveTab] = useState<TransferHubItemKind>(requestedTab?.tab ?? 'text');
 useEffect(() => {
@@ -168,6 +170,7 @@ const [busyAction, setBusyAction] = useState<'download' | 'remove' | null>(null)
 const [lastDownloadedPath, setLastDownloadedPath] = useState<string | null>(null);
 const [statusText, setStatusText] = useState<string | null>(null);
 const [errorText, setErrorText] = useState<string | null>(null);
+const [recentInbox, setRecentInbox] = useState<Array<{ fileName: string; localPath: string; bytes: number; arrivedAtMs: number }>>([]);
 const inFlightRef = useRef(false);
 const fileInputRef = useRef<HTMLInputElement | null>(null);
 const hubConfigRef = useRef(hubConfig);
@@ -176,6 +179,32 @@ const selectedStorageIdRef = useRef(selectedStorageId);
 selectedStorageIdRef.current = selectedStorageId;
 const activeStorageRef = useRef<FileHubStorageDeviceOption | null>(null);
 const fileHubApi = typeof window !== 'undefined' ? (window.ztermMac?.fileHub as MacFileHubCliBridgeLike | undefined) : undefined;
+const fileHubOrbApi = typeof window !== 'undefined' ? window.ztermMac?.fileHub : undefined;
+useEffect(() => {
+  if (!open || !fileHubOrbApi) return;
+  let active = true;
+  void fileHubOrbApi.recentInbox?.().then((res) => {
+    if (active && res?.ok && Array.isArray(res.items)) {
+      setRecentInbox(res.items);
+    }
+  }).catch(() => undefined);
+  const unsubInbox = fileHubOrbApi.onInboxArrived?.((payload) => {
+    if (active && Array.isArray(payload?.items)) {
+      setRecentInbox(payload.items);
+    }
+  });
+  const unsubDrop = fileHubOrbApi.onStagedDrop?.((payload) => {
+    if (active && Array.isArray(payload?.paths) && payload.paths.length > 0) {
+      setActiveTab('file');
+      setPendingUploadEntries(payload.paths.map((filePath) => ({ filePath })));
+    }
+  });
+  return () => {
+    active = false;
+    unsubInbox?.();
+    unsubDrop?.();
+  };
+}, [open, fileHubOrbApi]);
 const fsApi = typeof window !== 'undefined' ? ((window.ztermMac?.fileSystem ?? window.ztermMac?.fs) as MacFsBridgeLike | undefined) : undefined;
 const clipboardHubApi = typeof window !== 'undefined' ? window.ztermMac?.clipboardHub : undefined;
 const storageDevices = useMemo(() => {
@@ -501,7 +530,12 @@ return undefined;
 return (!open) ? (null) : ((
     <div
       data-testid="unified-transfer-hub-drawer"
-      style={{
+      style={popoverMode ? {
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+      } : {
         position: 'fixed',
         top: 0,
         right: 0,
@@ -527,8 +561,8 @@ return (!open) ? (null) : ((
           flexDirection: 'column',
           gap: 10,
           padding: 12,
-          borderRadius: 10,
-          border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent)',
+          borderRadius: popoverMode ? 0 : 10,
+          border: popoverMode ? 'none' : '1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent)',
           background: 'var(--shell-panelSurface)',
           color: 'var(--shell-panelText)',
           overflow: 'hidden',
@@ -571,7 +605,7 @@ return (!open) ? (null) : ((
               style={{ fontSize: 11, padding: '4px 8px', whiteSpace: 'nowrap' }}
               onClick={onClose}
             >
-              收起
+              {popoverMode ? '关闭' : '收起'}
             </button>
           </div>
         </div>
@@ -624,6 +658,56 @@ return (!open) ? (null) : ((
 
         {activeTab === 'file' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {recentInbox.length > 0 ? (
+              <div
+                data-testid="unified-transfer-hub-recent-inbox"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                  padding: '8px 10px',
+                  borderRadius: 7,
+                  background: '#1b1f24',
+                  border: '1px solid #252a30',
+                }}
+              >
+                <div style={{ fontSize: 11, fontWeight: 600, color: '#63c79b' }}>
+                  刚刚直传到达 ({recentInbox.length})
+                </div>
+                {recentInbox.slice(0, 3).map((entry) => (
+                  <div
+                    key={`${entry.localPath}-${entry.arrivedAtMs}`}
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 12 }}
+                  >
+                    <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#eceef0' }}>
+                      {entry.fileName}
+                    </span>
+                    <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                      {fileHubApi?.openPath ? (
+                        <button
+                          type="button"
+                          className="mac-secondary-button"
+                          style={{ fontSize: 11, padding: '2px 6px', minHeight: 24 }}
+                          onClick={() => void fileHubApi.openPath?.(entry.localPath)}
+                        >
+                          打开
+                        </button>
+                      ) : null}
+                      {fileHubApi?.revealPath ? (
+                        <button
+                          type="button"
+                          className="mac-secondary-button"
+                          style={{ fontSize: 11, padding: '2px 6px', minHeight: 24 }}
+                          onClick={() => void fileHubApi.revealPath?.(entry.localPath)}
+                        >
+                          显示
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
             {hasLoadedOnce && !loading && !hasConfiguredStorage ? (
               <div
                 data-testid="unified-transfer-hub-setup-hint"

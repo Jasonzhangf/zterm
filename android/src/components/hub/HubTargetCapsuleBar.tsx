@@ -31,12 +31,12 @@ export function HubTargetCapsuleBar({
         gap: 8,
         padding: '10px 12px',
         borderRadius: 8,
-        background: 'rgba(37, 99, 235, 0.14)',
-        border: '1px solid rgba(96, 165, 250, 0.38)',
+        background: 'var(--zterm-panel-surface, #1b1f24)',
+        border: '1px solid var(--zterm-panel-border, #252a30)',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--zterm-panel-text, #f8fafc)' }}>
+        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--zterm-panel-text, #eceef0)' }}>
           {title}
         </span>
         {onCancel ? (
@@ -47,10 +47,10 @@ export function HubTargetCapsuleBar({
             disabled={busy}
             onClick={onCancel}
             style={{
-              minHeight: 24,
+              minHeight: 28,
               padding: '0 8px',
-              borderRadius: 999,
-              fontSize: 11,
+              borderRadius: 6,
+              fontSize: 12,
             }}
           >
             取消
@@ -67,6 +67,10 @@ export function HubTargetCapsuleBar({
       >
         {targets.map((target) => {
           const isLast = target.id === lastTargetId;
+          const isHub = Boolean(target.isHub) || target.id === 'all';
+          const isOnline = target.online !== false;
+          const dotColor = isOnline ? '#63c79b' : '#858d96';
+          const subLabel = isHub ? '对方自拉' : (isOnline ? '' : '离线');
           return (
             <AmbientButton
               key={target.id}
@@ -74,19 +78,38 @@ export function HubTargetCapsuleBar({
               variant={isLast ? 'accent' : 'option'}
               data-testid={`hub-target-capsule-${target.id}`}
               data-last-target={isLast ? 'true' : undefined}
+              data-online={isOnline ? 'true' : 'false'}
               disabled={busy}
               onClick={() => onSelectTarget(target.id)}
               style={{
-                minHeight: 32,
+                minHeight: 34,
                 padding: '0 12px',
                 borderRadius: 999,
                 fontSize: 12,
                 fontWeight: 600,
-                border: isLast ? '1px solid var(--zterm-panel-active-text)' : undefined,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                border: isLast ? '1px solid var(--zterm-panel-active-text, #eceef0)' : '1px solid var(--zterm-panel-border, #3b434c)',
                 whiteSpace: 'nowrap',
               }}
             >
-              {`${target.label}${isLast ? ' · 上次' : ''}`}
+              {isHub ? null : (
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: 999,
+                    background: dotColor,
+                    flexShrink: 0,
+                  }}
+                />
+              )}
+              <span>{`${target.label}${isLast ? ' · 上次' : ''}`}</span>
+              {subLabel ? (
+                <span style={{ fontSize: 11, fontWeight: 500, opacity: 0.72 }}>{subLabel}</span>
+              ) : null}
             </AmbientButton>
           );
         })}
