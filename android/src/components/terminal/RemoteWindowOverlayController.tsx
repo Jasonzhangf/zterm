@@ -88,6 +88,7 @@ import { applyDisplayOrientation } from '../../plugins/ScreenOrientationPlugin';
 export type { RemoteWindowViewportDebugSnapshot } from './useRemoteWindowViewport';
 export type { RemoteWindowLiveDiagnostics, RemoteWindowVideoDebugSnapshot } from './useRemoteWindowPlayback';
 import { useRemoteWindowScreenshot, type UseRemoteWindowScreenshotOptions } from './useRemoteWindowScreenshot';
+import { publishDecodedOverlaySources } from '../../lib/floating-live-surface-registry';
 
 const EMPTY_STREAM_QUICK_BAR = () => null;
 
@@ -943,6 +944,7 @@ return undefined;
     subscribeDecodedFrame, onProjectionError: handleCanvasProjectionError,
   });
   useSoloRailPreviewMirror({ canvasMap: soloRailPreviewCanvasMap, targetRef: soloRailPreviewTargetRef, receiverMediaStream, isAtlas: Boolean(workspaceAtlasTargets), subscribeDecodedFrame });
+  useEffect(() => publishDecodedOverlaySources({ hostKey: hostId || activeSessionId || '', streamId: lockedSlice.streamId, targetId: lockedSlice.streamTargetId, sessionId: activeSessionId, pasteShortcut: effectivePasteShortcut, videoElementRef, canvasLayout: compositeLayout, subscribeDecodedFrame }), [activeSessionId, compositeLayout, effectivePasteShortcut, hostId, lockedSlice.streamId, lockedSlice.streamTargetId, subscribeDecodedFrame]);
   useRemoteWindowHostAudio({
     activeStreamReady: lockedSlice.activeStreamReady,
     inputAuthorized: authority.input,

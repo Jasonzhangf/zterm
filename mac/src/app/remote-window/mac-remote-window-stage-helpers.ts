@@ -1,8 +1,14 @@
+import type { RefObject } from 'react';
 import {
   applyBearerAuthHeader,
+  buildMediaSourceKey,
   createStorageSchemaTable,
+  globalDecodedFrameSourceHub,
   isDesktopDisplayTarget,
+  resolveDecodedCropRect,
   type BridgeSettings,
+  type DecodedFrameSourceHub,
+  type DecodedNormalizedCropRect,
   type RemoteWindowStreamTargetManifest,
 } from '@zterm/shared';
 import { readMacRelayAccount } from '../server-directory/MacRelayAccount';
@@ -431,4 +437,47 @@ export function computeRightRailPopoverFrame(options: {
   const top = Math.max(margin, Math.min(options.anchorRect.top, maxTop));
   const maxHeight = Math.max(120, Math.min(vh * 0.78, vh - margin * 2));
   return { left, top, width, maxHeight };
+}
+
+export interface PublishMacStageDecodedSourceOptions {
+  readonly hub?: DecodedFrameSourceHub;
+  readonly hostKey: string;
+  readonly streamId: string | null | undefined;
+  readonly targetId: string | null | undefined;
+  readonly videoRef: RefObject<HTMLVideoElement | null>;
+  readonly normalizedCrop?: DecodedNormalizedCropRect | null;
+}
+
+export function publishMacStageDecodedSource(
+  options: PublishMacStageDecodedSourceOptions,
+): () => void {
+  const {
+    hub = globalDecodedFrameSourceHub,
+    hostKey,
+    streamId,
+    targetId,
+    videoRef,
+    normalizedCrop,
+  } = options;
+  const trimmedHost = hostKey.trim();
+  const trimmedStream = streamId?.trim() ?? '';
+  const trimmedTarget = targetId?.trim() ?? '';
+  if (!trimmedHost || !trimmedStream || !trimmedTarget) {
+    return () => undefined;
+  }
+  const sourceKey = buildMediaSourceKey(trimmedHost, trimmedTarget);
+  const unpublish = hub.publishSource(sourceKey, {
+    streamId: trimmedStream,
+    targetId: trimmedTarget,
+    getDrawable: () => videoRef.current,
+    getCropRect: normalizedCrop
+      ? (drawableW: number, drawableH: number) =>
+          resolveDecodedCropRect(drawableW, drawableH, normalizedCrop)
+      : undefined,
+  });
+  const lease = hub.acquireLease(sourceKey, 'panel');
+  return () => {
+    lease.release();
+    unpublish();
+  };
 }

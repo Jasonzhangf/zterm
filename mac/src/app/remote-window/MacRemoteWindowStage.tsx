@@ -136,6 +136,7 @@ import {
   buildIceServersFromBridgeSettings,
   buildMacRemoteClipboardSetPayload,
   computeRightRailPopoverFrame,
+  publishMacStageDecodedSource,
   resolveDedicatedStreamAutoStart,
   uploadFileRevealChunks,
   uploadFileToRemoteDownloads,
@@ -1427,6 +1428,26 @@ if ((!macAtlasHolding || wasHolding)) return undefined;
 const viewerCropRect = macAtlasHolding
     ? (lastCommittedCropRectRef.current ?? rawViewerCropRect)
     : rawViewerCropRect;
+const decodedSourceHostKey = hostEndpoint?.bridgeHost || adjustKey;
+const decodedSourceTargetId = slotCrop?.targetId ?? snapshot.activeTarget?.streamTargetId ?? dedicatedTargetId ?? null;
+const decodedSourceCrop = slotCrop
+  ? { nx: slotCrop.nx, ny: slotCrop.ny, nw: slotCrop.nw, nh: slotCrop.nh }
+  : viewerCropRect;
+useEffect(() => publishMacStageDecodedSource({
+  hostKey: decodedSourceHostKey,
+  streamId: snapshot.streamId,
+  targetId: decodedSourceTargetId,
+  videoRef,
+  normalizedCrop: decodedSourceCrop,
+}), [
+  decodedSourceCrop?.nh,
+  decodedSourceCrop?.nw,
+  decodedSourceCrop?.nx,
+  decodedSourceCrop?.ny,
+  decodedSourceHostKey,
+  decodedSourceTargetId,
+  snapshot.streamId,
+]);
 const isActual1to1 = appScaleMode === 'actual' && displayMode !== 'fill';
 const activeBounds = snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
 const isAndroidTarget = isAndroidRemoteTarget(snapshot.activeTarget);
@@ -3999,35 +4020,75 @@ if ((!open)) return null;
                   })}
               </div>
             </div>
-          ) : stageViewport.mode === 'layout-preview' ? (
-            (() => {
-              const { previewOrigW: origW, previewOrigH: origH, boxW, boxH, scale } = stageViewport;
-              return (
+          ) : (
+            <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', position: 'relative', background: '#070b13' }}>
+              <div
+                key="mac-stage-video-frame-host"
+                ref={stageViewport.mode === 'cropped-aspect-box' ? croppedBoxRef : undefined}
+                data-testid={
+                  stageViewport.mode === 'cropped-aspect-box'
+                    ? 'mac-cropped-aspect-box'
+                    : stageViewport.mode !== 'layout-preview' && isAndroidTarget && androidAspectRatio !== null
+                      ? 'mac-android-stage-frame'
+                      : undefined
+                }
+                style={
+                  stageViewport.mode === 'layout-preview'
+                    ? { display: 'none' }
+                    : stageViewport.mode === 'cropped-aspect-box'
+                      ? { position: 'relative', overflow: 'hidden', width: `${stageViewport.boxW}px`, height: `${stageViewport.boxH}px`, flexShrink: 0, background: '#070b13' }
+                      : isAndroidTarget && androidAspectRatio !== null
+                        ? buildMacAndroidStageFrameStyle(androidAspectRatio, surfaceBounds)
+                        : { width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', position: 'relative' }
+                }
+              >
+                <video
+                  key="mac-stage-persistent-video"
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  data-panel-cropped={stageViewport.mode === 'cropped-aspect-box' ? 'true' : undefined}
+                  onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                  onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                  style={
+                    stageViewport.mode === 'layout-preview'
+                      ? { display: 'none' }
+                      : stageViewport.mode === 'cropped-aspect-box'
+                        ? ((macAtlasHolding || awaitingFirstValidFrame) ? { ...stageViewport.croppedVideoStyle, opacity: 0 } : stageViewport.croppedVideoStyle)
+                        : ((macAtlasHolding || awaitingFirstValidFrame) ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle)
+                  }
+                />
+                {stageViewport.mode !== 'layout-preview' && macAtlasHolding ? (
+                  <canvas
+                    ref={macFrozenCanvasRef}
+                    data-testid="mac-atlas-frozen-overlay"
+                    aria-hidden="true"
+                    style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none', zIndex: 2 }}
+                  />
+                ) : null}
+              </div>
+              {stageViewport.mode === 'layout-preview' ? (
                 <div
                   data-testid="mac-layout-preview-stage"
                   onPointerDown={(e) => e.stopPropagation()}
                   style={{
+                    position: 'absolute',
+                    inset: 0,
                     width: '100%',
                     height: '100%',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     background: '#070b13',
-                    position: 'relative',
+                    zIndex: 4,
                   }}
                 >
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    style={{ display: 'none' }}
-                  />
                   <div
                     data-testid="mac-layout-preview-box"
                     style={{
-                      width: `${boxW}px`,
-                      height: `${boxH}px`,
+                      width: `${stageViewport.boxW}px`,
+                      height: `${stageViewport.boxH}px`,
                       border: '2px dashed rgba(96, 165, 250, 0.85)',
                       borderRadius: 10,
                       background: 'rgba(15, 23, 42, 0.72)',
@@ -4045,7 +4106,7 @@ if ((!open)) return null;
                       {activePreviewSlot?.title || 'App 预览'}
                     </div>
                     <div style={{ fontSize: 11, color: '#94a3b8' }}>
-                      原始尺寸 {origW} × {origH}（锁定宽高比 · {Math.round(scale * 100)}%）
+                      原始尺寸 {stageViewport.previewOrigW} × {stageViewport.previewOrigH}（锁定宽高比 · {Math.round(stageViewport.scale * 100)}%）
                     </div>
                     <div style={{ fontSize: 11, color: '#64748b' }}>
                       预览模式（鼠标不透传远端，可拖拽 Panel 分隔条调整格子大小）
@@ -4097,77 +4158,7 @@ if ((!open)) return null;
                     </div>
                   </div>
                 </div>
-              );
-            })()
-          ) : stageViewport.mode === 'cropped-aspect-box' ? (
-            <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', background: '#070b13' }}>
-              <div ref={croppedBoxRef} data-testid="mac-cropped-aspect-box" style={{ position: 'relative', overflow: 'hidden', width: `${stageViewport.boxW}px`, height: `${stageViewport.boxH}px`, flexShrink: 0, background: '#070b13' }}>
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  data-panel-cropped="true"
-                  onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-                  onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-                  style={(macAtlasHolding || awaitingFirstValidFrame) ? { ...stageViewport.croppedVideoStyle, opacity: 0 } : stageViewport.croppedVideoStyle}
-                />
-                {macAtlasHolding ? (
-                  <canvas
-                    ref={macFrozenCanvasRef}
-                    data-testid="mac-atlas-frozen-overlay"
-                    aria-hidden="true"
-                    style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none', zIndex: 2 }}
-                  />
-                ) : null}
-              </div>
-            </div>
-          ) : (
-            <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', position: 'relative', background: '#070b13' }}>
-              {isAndroidTarget && androidAspectRatio !== null ? (
-                <div
-                  data-testid="mac-android-stage-frame"
-                  style={buildMacAndroidStageFrameStyle(androidAspectRatio, surfaceBounds)}
-                >
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-                    onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-                    style={(macAtlasHolding || awaitingFirstValidFrame) ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
-                  />
-                  {macAtlasHolding ? (
-                    <canvas
-                      ref={macFrozenCanvasRef}
-                      data-testid="mac-atlas-frozen-overlay"
-                      aria-hidden="true"
-                      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none', zIndex: 2 }}
-                    />
-                  ) : null}
-                </div>
-              ) : (
-                <>
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-                    onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-                    style={(macAtlasHolding || awaitingFirstValidFrame) ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
-                  />
-                  {macAtlasHolding ? (
-                    <canvas
-                      ref={macFrozenCanvasRef}
-                      data-testid="mac-atlas-frozen-overlay"
-                      aria-hidden="true"
-                      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none', zIndex: 2 }}
-                    />
-                  ) : null}
-                </>
-              )}
+              ) : null}
               <audio
                 ref={remoteAudioElRef}
                 autoPlay

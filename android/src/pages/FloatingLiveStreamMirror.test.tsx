@@ -2,11 +2,13 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  buildMediaSourceKey,
   createDefaultVirtualControlsState,
+  globalDecodedFrameSourceHub,
   remoteVirtualControlsSignalChannel,
   toggleVirtualControlCollapsed,
 } from '@zterm/shared';
-import { registerFloatingLiveSurface } from '../lib/floating-live-surface-registry';
+import { bindPaneAliasToDecodedSource, registerFloatingLiveSurface } from '../lib/floating-live-surface-registry';
 import { FloatingLiveStreamMirror } from './FloatingLiveStreamMirror';
 import {
   FLOATING_MIRROR_RENDER_POLICY_TABLE,
@@ -496,5 +498,68 @@ describe('FloatingLiveStreamMirror', () => {
     expect(screen.getAllByTestId('remote-window-virtual-mouse')).toHaveLength(1);
 
     unregister();
+  });
+
+  it('consumes cropped Atlas frames directly from globalDecodedFrameSourceHub via alias and releases floating lease on unmount', () => {
+    const atlasCanvas = document.createElement('canvas');
+    atlasCanvas.width = 1920;
+    atlasCanvas.height = 1080;
+    const sourceKey = buildMediaSourceKey('daemon:mac-studio', 'win-atlas-2');
+    const aliasKey = 'ws-bg::pane-atlas-2';
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage,
+      clearRect: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+
+    const unpublish = globalDecodedFrameSourceHub.publishSource(sourceKey, {
+      streamId: 'stream-atlas-9',
+      targetId: 'win-atlas-2',
+      getDrawable: () => atlasCanvas,
+      getCropRect: () => ({ sx: 960, sy: 0, sw: 960, sh: 1080 }),
+      getSessionMeta: () => ({
+        sessionId: 'sess-hub-9',
+        streamId: 'stream-atlas-9',
+        targetId: 'win-atlas-2',
+      }),
+    });
+    const unalias = bindPaneAliasToDecodedSource(aliasKey, sourceKey);
+    const sendInput = vi.fn();
+
+    const { unmount } = render(
+      <FloatingLiveStreamMirror
+        paneKey={aliasKey}
+        mode="window"
+        title="Atlas App"
+        onActiveWorkspace={false}
+        sendInput={sendInput}
+      />,
+    );
+
+    expect(globalDecodedFrameSourceHub.getLeaseSummary(sourceKey)).toEqual({
+      panel: 0,
+      preview: 0,
+      floating: 1,
+      total: 1,
+    });
+    expect(screen.queryByTestId('floating-live-mirror-fallback')).toBeNull();
+    const mirrorCanvas = screen.getByTestId('floating-live-mirror-canvas') as HTMLCanvasElement;
+    expect(mirrorCanvas.width).toBe(960);
+    expect(mirrorCanvas.height).toBe(1080);
+    expect(drawImage).toHaveBeenCalledWith(atlasCanvas, 960, 0, 960, 1080, 0, 0, 960, 1080);
+
+    vi.spyOn(mirrorCanvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 240, 270));
+    fireEvent.pointerDown(mirrorCanvas, { pointerId: 12, pointerType: 'touch', clientX: 120, clientY: 135, button: 0, buttons: 1 });
+    fireEvent.pointerUp(mirrorCanvas, { pointerId: 12, pointerType: 'touch', clientX: 120, clientY: 135, button: 0, buttons: 0 });
+    expect(sendInput).toHaveBeenCalledWith('sess-hub-9', expect.objectContaining({
+      streamId: 'stream-atlas-9',
+      targetId: 'win-atlas-2',
+      event: expect.objectContaining({ kind: 'click', button: 'left' }),
+    }));
+
+    unmount();
+    expect(globalDecodedFrameSourceHub.hasActiveLease(sourceKey)).toBe(false);
+    unalias();
+    unpublish();
   });
 });
