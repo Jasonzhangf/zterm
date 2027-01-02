@@ -124,7 +124,7 @@ afterEach(() => {
 });
 
 describe('TraversalSocket staggered direct + fallback racing', () => {
-  it('launches fallback in parallel at DIRECT_FIRST_STAGGER_WINDOW_MS (600ms) when LAN stalls and settles cleanly on fallback', async () => {
+  it('launches fallback in parallel at DIRECT_FIRST_STAGGER_WINDOW_MS (350ms) when LAN stalls and settles cleanly on fallback', async () => {
     const timers = new ManualTimers();
     const healthCache = new TraversalRouteHealthCache();
     const onopen = vi.fn();
@@ -136,7 +136,7 @@ describe('TraversalSocket staggered direct + fallback racing', () => {
     socket.onopen = onopen;
     await flushMicrotasks();
 
-    expect(DIRECT_FIRST_STAGGER_WINDOW_MS).toBe(600);
+    expect(DIRECT_FIRST_STAGGER_WINDOW_MS).toBe(350);
     expect(ControlledWebSocket.instances).toHaveLength(1);
     expect(ControlledWebSocket.instances[0]!.url).toContain('192.168.1.50');
     expect(timers.pendingDelays()).toContain(WS_CANDIDATE_TIMEOUT_MS);
