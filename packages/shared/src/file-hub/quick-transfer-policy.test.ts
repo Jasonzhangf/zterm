@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_DIRECT_INBOX_DIR,
   EXTERNAL_DROP_OUTCOME_RULES,
+  HUB_TARGET_SEND_MODE_TABLE,
   REMOTE_FILE_EXECUTABLE_EXTENSIONS,
   REMOTE_FILE_OPEN_DISPOSITION_RULES,
   decideExternalDropOutcome,
+  decideHubTargetSendMode,
   decideRemoteFileOpenDisposition,
   filterFileHubItemsByAudience,
   formatFileHubShortTime,
@@ -111,5 +114,41 @@ describe('quick-transfer-policy', () => {
     expect(formatFileHubShortTime('2026-12-25T10:05:00')).toBe('12-25 10:05');
     expect(formatFileHubShortTime('')).toBe('');
     expect(formatFileHubShortTime('not-a-date')).toBe('');
+  });
+
+  it('decides hub vs direct peer send mode via table lookup and supports table swap', () => {
+    expect(DEFAULT_DIRECT_INBOX_DIR).toBe('~/Downloads/zterm-inbox');
+    expect(Object.keys(HUB_TARGET_SEND_MODE_TABLE)).toHaveLength(8);
+
+    expect(decideHubTargetSendMode({ isHubTarget: true, targetOnline: true, hasDirectHost: true })).toEqual({
+      mode: 'hub-shared',
+      route: 't2s-shared-hub',
+      fallbackFromOffline: false,
+    });
+    expect(decideHubTargetSendMode({ isHubTarget: false, targetOnline: true, hasDirectHost: true })).toEqual({
+      mode: 'direct-peer-host',
+      route: 'direct-lan-p2p',
+      fallbackFromOffline: false,
+    });
+    expect(decideHubTargetSendMode({ isHubTarget: false, targetOnline: true, hasDirectHost: false })).toEqual({
+      mode: 'hub-targeted-push',
+      route: 't2s-shared-hub',
+      fallbackFromOffline: false,
+    });
+    expect(decideHubTargetSendMode({ isHubTarget: false, targetOnline: false, hasDirectHost: true })).toEqual({
+      mode: 'hub-offline-stage',
+      route: 't2s-shared-hub',
+      fallbackFromOffline: true,
+    });
+
+    const swapped = {
+      ...HUB_TARGET_SEND_MODE_TABLE,
+      'peer:online:host': { mode: 'hub-targeted-push' as const, route: 't2s-shared-hub' as const, fallbackFromOffline: false },
+    };
+    expect(decideHubTargetSendMode({ isHubTarget: false, targetOnline: true, hasDirectHost: true }, swapped)).toEqual({
+      mode: 'hub-targeted-push',
+      route: 't2s-shared-hub',
+      fallbackFromOffline: false,
+    });
   });
 });

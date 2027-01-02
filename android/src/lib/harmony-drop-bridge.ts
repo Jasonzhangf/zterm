@@ -36,6 +36,7 @@ export interface ResolvedSuperHubDropItem {
   readonly label: string;
   readonly text?: string;
   readonly file?: File;
+  readonly cachePath?: string;
   readonly previewUrl?: string;
   readonly mimeType: string;
   readonly size: number;

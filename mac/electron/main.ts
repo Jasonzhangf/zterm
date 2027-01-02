@@ -56,6 +56,7 @@ import {
   type MacWindowRecord,
 } from './window-manager.js';
 import { createFloatingOrbBrowserWindow as createFloatingOrbWindow } from './floating-orb-window.js';
+import { createHubFloatingOrbController, type HubFloatingOrbController } from './hub-floating-orb.js';
 import {
   resolveSwallowedHotkeyTargetAction,
 } from './hotkey-tap-policy.js';
@@ -104,6 +105,7 @@ if ((remoteDebugArg)) {
 let screenshotHelperServer: ScreenshotHelperServerController | null = null;
 let screenshotHelperWindow: BrowserWindow | null = null;
 let macWindowManager: MacWindowManager | null = null;
+let hubOrbController: HubFloatingOrbController | null = null;
 
 process.on('uncaughtException', (err) => {
   console.error('[MAIN UNCAUGHT]', err);
@@ -248,6 +250,10 @@ if ((!focused || focused.isDestroyed())) return;
     {
       label: '新建独立窗口',
       click: () => manager.createWindow(),
+    },
+    {
+      label: '显示/隐藏中转站浮窗',
+      click: () => hubOrbController?.toggleOrb(),
     },
     {
       label: '在全部屏幕各开独立窗口',
@@ -1656,6 +1662,35 @@ try {
     },
   },
   {
+    channel: 'zterm:file-hub:stage-drop',
+    handler: async (_event, payload: { paths?: string[] }) => {
+      const paths = Array.isArray(payload?.paths) ? payload.paths.filter((p) => typeof p === 'string') : [];
+      hubOrbController?.stageDropPaths(paths);
+      return { ok: true, count: paths.length };
+    },
+  },
+  {
+    channel: 'zterm:file-hub:recent-inbox',
+    handler: async () => ({
+      ok: true,
+      items: hubOrbController?.getRecentInbox() ?? [],
+    }),
+  },
+  {
+    channel: 'zterm:file-hub:toggle-orb',
+    handler: async () => ({
+      ok: true,
+      visible: hubOrbController?.toggleOrb() ?? false,
+    }),
+  },
+  {
+    channel: 'zterm:file-hub:clear-badge',
+    handler: async () => {
+      hubOrbController?.clearBadge();
+      return { ok: true };
+    },
+  },
+  {
     channel: 'zterm:clipboard-hub:list',
     handler: () => {
       captureCurrentClipboardEntry();
@@ -2173,6 +2208,12 @@ app.whenReady().then(async () => {
     if ((!screenshotHelperOnlyMode)) {
   writeMacInputDiag({ src: 'app-ready', action: 'ax-enabled' });
   macWindowManager?.restoreWindows();
+  hubOrbController = createHubFloatingOrbController({
+    statePath: path.join(app.getPath('userData'), 'hub-orb-state.json'),
+    preloadPath: path.join(__dirname, 'preload.cjs'),
+    rendererIndexPath: resolveDefaultRendererIndexPath(__dirname),
+    getDevServerUrl,
+  });
   screen.on('display-added', broadcastLocalDisplaysChanged);
   screen.on('display-removed', broadcastLocalDisplaysChanged);
   screen.on('display-metrics-changed', broadcastLocalDisplaysChanged);
@@ -2207,6 +2248,8 @@ app.on('before-quit', () => {
   hotkeyTapChild = null;
   }
   macWindowManager?.prepareForQuit();
+  hubOrbController?.dispose();
+  hubOrbController = null;
   void localTmuxManager.dispose();
     if ((screenshotHelperOnlyMode)) cleanupScreenshotHelperRuntimeState();
     if ((screenshotHelperServer)) {

@@ -192,6 +192,63 @@ class SuperHubDropBridge {
     }
   }
 
+  ingestCachedSystemShareJson(rawJson: string): void {
+    if (!rawJson || rawJson.length === 0) {
+      return;
+    }
+    try {
+      const parsed = JSON.parse(rawJson) as Array<{
+        kind?: string;
+        text?: string;
+        cachePath?: string;
+        name?: string;
+        mimeType?: string;
+        size?: number;
+      }>;
+      if (!Array.isArray(parsed) || parsed.length === 0) {
+        return;
+      }
+      const items: HarmonyDropPayloadItem[] = [];
+      for (let i = 0; i < parsed.length; i++) {
+        const entry = parsed[i];
+        if (entry.kind === 'text' && entry.text && entry.text.length > 0) {
+          items.push({ kind: 'text', text: entry.text });
+        } else if (entry.cachePath && entry.cachePath.length > 0) {
+          const preferredKind: 'image' | 'file' = entry.kind === 'image' ? 'image' : 'file';
+          const stored = this.storeUri(entry.cachePath, preferredKind);
+          if (stored) {
+            items.push({
+              kind: stored.kind,
+              id: stored.id,
+              url: stored.url,
+              name: entry.name && entry.name.length > 0 ? entry.name : stored.name,
+              mimeType: entry.mimeType && entry.mimeType.length > 0 ? entry.mimeType : stored.mimeType,
+              size: stored.size,
+            });
+          }
+          try {
+            fileIo.unlinkSync(entry.cachePath);
+          } catch {
+            // Ignore cache cleanup errors.
+          }
+        }
+      }
+      if (items.length === 0) {
+        return;
+      }
+      const serialized = JSON.stringify(items);
+      if (this.runJs) {
+        this.pendingPayload = '';
+        this.runJs(`window.ZTermHarmonyDrop && window.ZTermHarmonyDrop.onDrop(${JSON.stringify(serialized)})`);
+      } else {
+        this.pendingPayload = serialized;
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      hilog.warn(0x0000, 'ZTerm', 'System share ingest failed: %{public}s', message);
+    }
+  }
+
   handleDrop(event: DragEvent): void {
     try {
       const unifiedData = event.getData();
@@ -948,7 +1005,23 @@ struct Index {
   private superHubDrop: SuperHubDropBridge = new SuperHubDropBridge();
   private webOta: HarmonyWebOtaManager = new HarmonyWebOtaManager();
   @State private dropOverlayVisible: boolean = false;
+  @StorageProp('ztermSystemShareEpoch') @Watch('onSystemShareEpochChange') private systemShareEpoch: number = 0;
+  private lastConsumedSystemShareEpoch: number = 0;
   private appWindow: window.Window | null = null;
+
+  private onSystemShareEpochChange(): void {
+    this.flushPendingSystemShare();
+  }
+
+  private flushPendingSystemShare(): void {
+    const raw = AppStorage.get<string>('ztermPendingSystemShare') ?? '';
+    if (raw.length === 0) {
+      return;
+    }
+    this.lastConsumedSystemShareEpoch = this.systemShareEpoch;
+    AppStorage.setOrCreate('ztermPendingSystemShare', '');
+    this.superHubDrop.ingestCachedSystemShareJson(raw);
+  }
   private lastWindowStatus: string = '';
   private readonly onWindowSizeChange = (): void => {
     if (!this.controllerAttached) return;
@@ -1304,6 +1377,7 @@ struct Index {
         })
         .onPageEnd(() => {
           this.onWindowSizeChange();
+          this.flushPendingSystemShare();
         })
         .onRenderExited((event) => {
           this.handleRenderExited(event?.renderExitReason !== undefined ? String(event.renderExitReason) : undefined);

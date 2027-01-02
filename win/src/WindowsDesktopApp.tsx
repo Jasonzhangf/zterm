@@ -782,6 +782,14 @@ return undefined;
             setPendingSessionReplacement(null);
             setPanel(panel === 'files' ? null : 'files');
           }}>文件</button>
+        <button
+          className="title-command"
+          data-testid="windows-dock-hub-btn"
+          onClick={() => {
+            const hubApi = (window as Window & { ztermWindows?: { fileHub?: { togglePopover?: () => void } } }).ztermWindows?.fileHub;
+            hubApi?.togglePopover?.();
+          }}
+        >中转站</button>
         <div className="dock-center">
           {!compact && (
             <WindowsTerminalShortcuts

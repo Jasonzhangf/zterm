@@ -198,3 +198,56 @@ export function formatFileHubShortTime(iso?: string): string {
     || ''
   );
 }
+
+export const DEFAULT_DIRECT_INBOX_DIR = '~/Downloads/zterm-inbox';
+
+export type HubTargetSendMode =
+  | 'hub-shared'
+  | 'direct-peer-host'
+  | 'hub-targeted-push'
+  | 'hub-offline-stage';
+
+export interface HubTargetSendModeInput {
+  readonly isHubTarget: boolean;
+  readonly targetOnline: boolean;
+  readonly hasDirectHost: boolean;
+}
+
+export interface HubTargetSendModeDecision {
+  readonly mode: HubTargetSendMode;
+  readonly route: 't2s-shared-hub' | 'direct-lan-p2p';
+  readonly fallbackFromOffline: boolean;
+}
+
+// @table:decisions id=quick_transfer_policy.hub_target_send_mode module=quick_transfer_policy object=FileHubItem
+export const HUB_TARGET_SEND_MODE_TABLE: Readonly<Record<string, HubTargetSendModeDecision>> = Object.freeze({
+  'hub:online:host': { mode: 'hub-shared', route: 't2s-shared-hub', fallbackFromOffline: false },
+  'hub:online:client': { mode: 'hub-shared', route: 't2s-shared-hub', fallbackFromOffline: false },
+  'hub:offline:host': { mode: 'hub-shared', route: 't2s-shared-hub', fallbackFromOffline: false },
+  'hub:offline:client': { mode: 'hub-shared', route: 't2s-shared-hub', fallbackFromOffline: false },
+  'peer:online:host': { mode: 'direct-peer-host', route: 'direct-lan-p2p', fallbackFromOffline: false },
+  'peer:online:client': { mode: 'hub-targeted-push', route: 't2s-shared-hub', fallbackFromOffline: false },
+  'peer:offline:host': { mode: 'hub-offline-stage', route: 't2s-shared-hub', fallbackFromOffline: true },
+  'peer:offline:client': { mode: 'hub-offline-stage', route: 't2s-shared-hub', fallbackFromOffline: true },
+});
+
+const HUB_KIND_LABEL: Readonly<Record<'true' | 'false', 'hub' | 'peer'>> = Object.freeze({
+  true: 'hub',
+  false: 'peer',
+});
+const ONLINE_LABEL: Readonly<Record<'true' | 'false', 'online' | 'offline'>> = Object.freeze({
+  true: 'online',
+  false: 'offline',
+});
+const HOST_KIND_LABEL: Readonly<Record<'true' | 'false', 'host' | 'client'>> = Object.freeze({
+  true: 'host',
+  false: 'client',
+});
+
+export function decideHubTargetSendMode(
+  input: HubTargetSendModeInput,
+  table: Readonly<Record<string, HubTargetSendModeDecision>> = HUB_TARGET_SEND_MODE_TABLE,
+): HubTargetSendModeDecision {
+  const key = `${HUB_KIND_LABEL[String(Boolean(input.isHubTarget)) as 'true' | 'false']}:${ONLINE_LABEL[String(Boolean(input.targetOnline)) as 'true' | 'false']}:${HOST_KIND_LABEL[String(Boolean(input.hasDirectHost)) as 'true' | 'false']}`;
+  return table[key] ?? HUB_TARGET_SEND_MODE_TABLE['hub:online:host'];
+}

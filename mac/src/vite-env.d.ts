@@ -359,6 +359,13 @@ declare global {
           };
           error?: string;
         }>;
+        getPathForFile?: (file: File) => string;
+        stageDrop?: (paths: string[]) => Promise<{ ok: boolean; count: number }>;
+        recentInbox?: () => Promise<{ ok: boolean; items: Array<{ fileName: string; localPath: string; bytes: number; arrivedAtMs: number }> }>;
+        toggleOrb?: () => Promise<{ ok: boolean; visible: boolean }>;
+        clearBadge?: () => Promise<{ ok: boolean }>;
+        onStagedDrop?: (listener: (payload: { paths: string[] }) => void) => () => void;
+        onInboxArrived?: (listener: (payload: { items: Array<{ fileName: string; localPath: string; bytes: number; arrivedAtMs: number }> }) => void) => () => void;
       };
       clipboardHub?: {
         list: () => Promise<{

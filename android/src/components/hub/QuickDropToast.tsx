@@ -1,8 +1,16 @@
 // @policy-pep: React toast view shell.
 import { useEffect } from 'react';
 
+export interface QuickDropToastState {
+  readonly message: string;
+  readonly tone: 'info' | 'success' | 'error';
+  readonly autoHideMs?: number;
+  readonly actionLabel?: string;
+  readonly onAction?: () => void;
+}
+
 export interface QuickDropToastProps {
-  readonly toast: { readonly message: string; readonly tone: 'info' | 'success' | 'error'; readonly autoHideMs?: number } | null;
+  readonly toast: QuickDropToastState | null;
   readonly onDismiss: (message: string) => void;
 }
 
@@ -14,6 +22,8 @@ export function QuickDropToast({ toast, onDismiss }: QuickDropToastProps) {
     const timer = setTimeout(() => onDismiss(msg), autoHideMs);
     return () => clearTimeout(timer);
   }, [toast, onDismiss]);
+
+  const hasAction = Boolean(toast?.actionLabel && toast?.onAction);
 
   return (!toast) ? null : (
     <div
@@ -29,17 +39,47 @@ export function QuickDropToast({ toast, onDismiss }: QuickDropToastProps) {
         borderRadius: 8,
         fontSize: 13,
         fontWeight: 600,
-        color: '#f8fafc',
-        background: toast.tone === 'error'
-          ? 'rgba(185, 28, 28, 0.94)'
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        color: '#eceef0',
+        background: '#1b1f24',
+        border: toast.tone === 'error'
+          ? '1px solid #ee8178'
           : toast.tone === 'success'
-            ? 'rgba(21, 128, 61, 0.94)'
-            : 'rgba(30, 41, 59, 0.94)',
-        border: '1px solid rgba(255,255,255,0.16)',
-        pointerEvents: 'none',
+            ? '1px solid #63c79b'
+            : '1px solid #3b434c',
+        pointerEvents: hasAction ? 'auto' : 'none',
       }}
     >
-      {toast.message}
+      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{toast.message}</span>
+      {hasAction ? (
+        <button
+          type="button"
+          data-testid="quick-drop-toast-action"
+          onClick={() => {
+            const action = toast.onAction;
+            const msg = toast.message;
+            onDismiss(msg);
+            action?.();
+          }}
+          style={{
+            flexShrink: 0,
+            minHeight: 30,
+            padding: '0 10px',
+            borderRadius: 6,
+            border: '1px solid #3b434c',
+            background: '#eceef0',
+            color: '#0d0f11',
+            fontSize: 12,
+            fontWeight: 600,
+            cursor: 'pointer',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {toast.actionLabel}
+        </button>
+      ) : null}
     </div>
   );
 }

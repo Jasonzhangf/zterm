@@ -191,11 +191,11 @@ describe('FileHubDrawer (Quick File Hub)', () => {
     expect(window.localStorage.getItem(LAST_HUB_TARGET_STORAGE_KEY)).toBe('MacStudio');
 
     const uploadStarts = sentMessages.filter((entry) => entry.msg.type === 'file-upload-start');
-    expect(uploadStarts.length).toBeGreaterThanOrEqual(2);
+    expect(uploadStarts.length).toBeGreaterThanOrEqual(1);
     expect((uploadStarts[0].msg.payload as Record<string, unknown>).targetDir).toBe(
-      '/srv/zterm-hub/share',
+      '~/Downloads/zterm-inbox',
     );
-    expect((uploadStarts[1].msg.payload as Record<string, unknown>).fileName).toBe(FILE_HUB_MANIFEST_NAME);
+    expect(screen.getByTestId('android-file-hub-status').textContent).toContain('已直传');
   });
 
   it('downloads and immediately invokes HarmonyOS save + open/share bridge on item tap', async () => {
