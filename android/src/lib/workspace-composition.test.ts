@@ -332,6 +332,67 @@ it('syncHostGroupRemovalInWorkspaceLayout drops removed pane, advances focus to 
   expect(added).toBe(layoutState);
 });
 
+it('syncHostGroupRemovalInWorkspaceLayout keeps restarted apps matched via catalogTargets instead of collapsing to Chrome-only', () => {
+  const makeAppPane = (id: string, targetRef: string, appBundleId: string, ownerName: string): AndroidWorkspacePane => ({
+    id,
+    size: 0.25,
+    activeTabId: id,
+    tabs: [{ id, sessionId: id, content: { kind: 'stream', connectionRef: 'mac', targetRef, appBundleId, ownerName } }],
+  });
+  const layoutState: AndroidWorkspaceState = {
+    activePaneId: 'p-chrome',
+    panes: [
+      makeAppPane('p-gemini', 'app-window:10:101', 'com.google.GeminiMacOS', 'Gemini'),
+      makeAppPane('p-chrome', 'app-window:468:3856', 'com.google.Chrome', 'Google Chrome'),
+      makeAppPane('p-agy', 'app-window:20:202', 'com.google.antigravity', 'Antigravity'),
+      makeAppPane('p-iterm', 'app-window:30:303', 'com.googlecode.iterm2', 'iTerm'),
+    ],
+  };
+  const catalogTargets = [
+    { streamTargetId: 'app-window:483:110', videoTarget: { pid: 483, windowId: '110', appBundleId: 'com.google.GeminiMacOS', ownerName: 'Gemini', title: 'Gemini' } },
+    { streamTargetId: 'app-window:468:3856', videoTarget: { pid: 468, windowId: '3856', appBundleId: 'com.google.Chrome', ownerName: 'Google Chrome', title: 'Chrome' } },
+    { streamTargetId: 'app-window:476:66', videoTarget: { pid: 476, windowId: '66', appBundleId: 'com.google.antigravity', ownerName: 'Antigravity', title: 'Antigravity' } },
+    { streamTargetId: 'app-window:470:95', videoTarget: { pid: 470, windowId: '95', appBundleId: 'com.googlecode.iterm2', ownerName: 'iTerm', title: 'iTerm' } },
+    { streamTargetId: 'app-window:478:113', videoTarget: { pid: 478, windowId: '113', appBundleId: 'com.work.pc.doubao', ownerName: '豆包工作', title: '豆包工作' } },
+  ] as unknown as import('./types').RemoteWindowStreamTargetManifest[];
+
+  // Pure addition by another device with restarted PIDs: must NOT collapse to Chrome-only.
+  const addedResult = syncHostGroupRemovalInWorkspaceLayout(
+    layoutState,
+    'mac',
+    undefined,
+    [
+      { targetId: 'app-window:483:110', pid: 483, windowId: '110', title: 'Gemini' },
+      { targetId: 'app-window:468:3856', pid: 468, windowId: '3856', title: 'Chrome' },
+      { targetId: 'app-window:476:66', pid: 476, windowId: '66', title: 'Antigravity' },
+      { targetId: 'app-window:470:95', pid: 470, windowId: '95', title: 'iTerm' },
+      { targetId: 'app-window:478:113', pid: 478, windowId: '113', title: '豆包工作' },
+    ],
+    catalogTargets,
+  );
+  expect(addedResult).toBe(layoutState);
+
+  // Genuine removal of iTerm while Gemini/Antigravity have stale targetRefs:
+  // only iTerm is dropped and the surviving 3 panes remain intact with refreshed targetRefs.
+  const removedResult = syncHostGroupRemovalInWorkspaceLayout(
+    layoutState,
+    'mac',
+    undefined,
+    [
+      { targetId: 'app-window:483:110', pid: 483, windowId: '110', title: 'Gemini' },
+      { targetId: 'app-window:468:3856', pid: 468, windowId: '3856', title: 'Chrome' },
+      { targetId: 'app-window:476:66', pid: 476, windowId: '66', title: 'Antigravity' },
+    ],
+    catalogTargets,
+  );
+  expect(removedResult.panes.map((p) => p.id)).toEqual(['p-gemini', 'p-chrome', 'p-agy']);
+  expect(removedResult.panes.map((p) => (p.tabs[0]!.content as { targetRef: string }).targetRef)).toEqual([
+    'app-window:483:110',
+    'app-window:468:3856',
+    'app-window:476:66',
+  ]);
+});
+
 it('merges same-host windows into one stable Atlas group with identical signature across activePaneId switches after clearing solo', () => {
   const hosts = [
     {

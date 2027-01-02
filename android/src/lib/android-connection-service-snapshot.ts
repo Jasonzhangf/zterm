@@ -46,6 +46,18 @@ export interface AndroidConnectionServiceTransportFlow {
   sampledAt: number;
 }
 
+export interface AndroidConnectionServiceRouteDiagnostic {
+  candidateId: string;
+  path: string;
+  endpoint: string;
+  reason: string;
+  startedAt?: number | null;
+  endedAt?: number | null;
+  elapsedMs?: number | null;
+  selected: boolean;
+  failureCode?: string | null;
+}
+
 export interface AndroidConnectionServiceSnapshot {
   state: AndroidConnectionServiceState;
   generation: string | null;
@@ -61,6 +73,7 @@ export interface AndroidConnectionServiceSnapshot {
   resolvedRelayTransport?: TraversalResolvedRelayTransport | null;
   resolvedEndpoint?: string | null;
   selectedIcePair?: TraversalSelectedIcePairDiagnostic | null;
+  routeDiagnostics?: AndroidConnectionServiceRouteDiagnostic[];
   transportFlow?: AndroidConnectionServiceTransportFlow | null;
 }
 
@@ -116,6 +129,9 @@ function readonlySnapshot(snapshot: AndroidConnectionServiceSnapshot): AndroidCo
     resolvedRelayTransport: snapshot.resolvedRelayTransport ?? null,
     resolvedEndpoint: snapshot.resolvedEndpoint ?? null,
     selectedIcePair: snapshot.selectedIcePair ? { ...snapshot.selectedIcePair } : null,
+    ...(Array.isArray(snapshot.routeDiagnostics)
+      ? { routeDiagnostics: snapshot.routeDiagnostics.map((entry) => ({ ...entry })) }
+      : {}),
     transportFlow: snapshot.transportFlow ? { ...snapshot.transportFlow } : null,
   };
 }

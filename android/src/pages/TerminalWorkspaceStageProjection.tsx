@@ -1409,13 +1409,14 @@ return next;
                   }
                   onSharedGroupMembersChanged={
                     !workspaceCandidate && onWorkspaceLayoutChange
-                      ? (members) => {
+                      ? (members, targets) => {
                           onWorkspaceLayoutChange(
                             syncHostGroupRemovalInWorkspaceLayout(
                               workspace,
                               stream.connectionRef,
                               workspaceHosts,
                               members,
+                              targets,
                             ),
                           );
                         }

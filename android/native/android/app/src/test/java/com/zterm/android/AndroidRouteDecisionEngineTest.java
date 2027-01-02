@@ -182,6 +182,20 @@ public final class AndroidRouteDecisionEngineTest {
             AndroidRouteDecisionEngine.NetworkTransitionAction.RETIRE_IMMEDIATELY,
             AndroidRouteDecisionEngine.decideNetworkTransitionAction(
                 "default-network-changed", AndroidConnectionServiceSnapshot.State.HEALTHY, true, true));
+        for (String directIpPath : new String[]{"lan", "ipv4", "ipv6"}) {
+            assertEquals(
+                AndroidRouteDecisionEngine.NetworkTransitionAction.SOFT_PROBE_KEEP_ALIVE,
+                AndroidRouteDecisionEngine.decideNetworkTransitionAction(
+                    "default-network-changed", AndroidConnectionServiceSnapshot.State.HEALTHY, true, true, directIpPath));
+        }
+        assertEquals(
+            AndroidRouteDecisionEngine.NetworkTransitionAction.RETIRE_IMMEDIATELY,
+            AndroidRouteDecisionEngine.decideNetworkTransitionAction(
+                "default-network-changed", AndroidConnectionServiceSnapshot.State.HEALTHY, true, true, "tailscale"));
+        assertEquals(
+            AndroidRouteDecisionEngine.NetworkTransitionAction.RETIRE_IMMEDIATELY,
+            AndroidRouteDecisionEngine.decideNetworkTransitionAction(
+                "default-network-changed", AndroidConnectionServiceSnapshot.State.HEALTHY, true, true, "rtc-relay"));
         assertEquals(
             AndroidRouteDecisionEngine.NetworkTransitionAction.RETIRE_IMMEDIATELY,
             AndroidRouteDecisionEngine.decideNetworkTransitionAction(

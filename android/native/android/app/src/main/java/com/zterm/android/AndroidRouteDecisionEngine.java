@@ -81,7 +81,7 @@ final class AndroidRouteDecisionEngine {
           "networkRetire": {
             "derive": {
               "isNewNetwork": "reason in ['default-network-changed', 'vpn-overlay-added', 'vpn-overlay-removed']",
-              "confirmedOfflineLost": "reason == 'default-network-lost' && hasNetworkCallback && !hasActiveDefaultNetwork"
+              "confirmedOfflineLost": "reason == 'default-network-lost' && hasNetworkCallback && !hasActiveDefaultNetwork && !hasDirectTarget"
             },
             "rows": [
               {"when": "!hasGeneration && isNewNetwork && inBackoffState", "result": "IMMEDIATE_RECONNECT_FROM_BACKOFF"},
@@ -148,10 +148,11 @@ final class AndroidRouteDecisionEngine {
               "isVpnTransition": "reason in ['vpn-overlay-added', 'vpn-overlay-removed']",
               "isReadyOrOpen": "state in ['MUX_READY', 'CHANNELS_READY', 'HEALTHY']",
               "isDirectPath": "activePath in ['lan', 'ipv4', 'ipv6']",
-              "isDirectPathLost": "reason == 'default-network-lost' && isDirectPath"
+              "isDirectPathLost": "reason == 'default-network-lost' && isDirectPath",
+              "isDirectPathChanged": "reason == 'default-network-changed' && isDirectPath"
             },
             "rows": [
-              {"when": "(isVpnTransition || isDirectPathLost) && isReadyOrOpen && hasTransport && hasGeneration", "result": "SOFT_PROBE_KEEP_ALIVE"},
+              {"when": "(isVpnTransition || isDirectPathLost || isDirectPathChanged) && isReadyOrOpen && hasTransport && hasGeneration", "result": "SOFT_PROBE_KEEP_ALIVE"},
               {"when": "true", "result": "RETIRE_IMMEDIATELY"}
             ]
           },
@@ -269,12 +270,22 @@ final class AndroidRouteDecisionEngine {
         String reason, boolean hasGeneration,
         boolean inBackoffState, boolean hasNetworkCallback, boolean hasActiveDefaultNetwork
     ) {
+        return decideNetworkRetireAction(
+            reason, hasGeneration, inBackoffState, hasNetworkCallback, hasActiveDefaultNetwork, false);
+    }
+
+    static NetworkRetireAction decideNetworkRetireAction(
+        String reason, boolean hasGeneration,
+        boolean inBackoffState, boolean hasNetworkCallback, boolean hasActiveDefaultNetwork,
+        boolean hasDirectTarget
+    ) {
         Map<String, Object> facts = AndroidRouteHostFacts.facts(
             "reason", reason,
             "hasGeneration", hasGeneration,
             "inBackoffState", inBackoffState,
             "hasNetworkCallback", hasNetworkCallback,
-            "hasActiveDefaultNetwork", hasActiveDefaultNetwork
+            "hasActiveDefaultNetwork", hasActiveDefaultNetwork,
+            "hasDirectTarget", hasDirectTarget
         );
         return NetworkRetireAction.valueOf(POLICY.action("networkRetire", facts));
     }

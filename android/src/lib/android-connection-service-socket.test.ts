@@ -978,6 +978,77 @@ describe('AndroidConnectionServiceTransportSocket', () => {
     expect(messages.map((message) => JSON.parse(message).type)).toEqual(['mux-ready', 'mux-ready']);
   });
 
+  it('preserves native resolvedPath, error reason, and mapped routeDiagnostics when onclose fires for service-reconnect', async () => {
+    const { listeners, add } = listenerMock();
+    plugin.addListener.mockImplementation(add);
+    const socket = new AndroidConnectionServiceTransportSocket(target);
+    let capturedDiagnostics: ReturnType<AndroidConnectionServiceTransportSocket['getDiagnostics']> | null = null;
+    socket.onclose = () => {
+      capturedDiagnostics = socket.getDiagnostics();
+    };
+
+    await socket.start();
+    const muxReadyPayload = buildTerminalMuxReady().payload;
+    listeners.get('androidConnectionSnapshot')?.({
+      state: 'mux-ready',
+      generation: 'g-diag',
+      target,
+      route: { mode: 'auto' },
+      channels: [],
+      lastHeartbeatAt: 10,
+      lastActivityAt: 10,
+      nextRetryAt: null,
+      error: null,
+      muxReadyPayload,
+      resolvedPath: 'lan',
+      resolvedEndpoint: 'ws://192.168.0.3:3333',
+    });
+    await Promise.resolve();
+    listeners.get('androidConnectionSnapshot')?.({
+      state: 'backoff-reconnect',
+      generation: 'g-diag',
+      target,
+      route: { mode: 'auto' },
+      channels: [],
+      lastHeartbeatAt: null,
+      lastActivityAt: 11,
+      nextRetryAt: 12,
+      error: { code: 'transport', message: 'default-network-lost' },
+      muxReadyPayload: null,
+      routeDiagnostics: [
+        {
+          candidateId: 'c1',
+          path: 'lan',
+          endpoint: 'ws://192.168.0.3:3333',
+          reason: 'connected',
+          elapsedMs: 18,
+          selected: true,
+        },
+        {
+          candidateId: 'c2',
+          path: 'rtc-relay',
+          endpoint: 'wss://relay.example/ws',
+          reason: 'timeout',
+          failureCode: 'candidate-timeout',
+          elapsedMs: 1500,
+          selected: false,
+        },
+      ],
+    });
+
+    expect(capturedDiagnostics).toEqual({
+      mode: 'auto',
+      resolvedPath: 'lan',
+      resolvedEndpoint: 'ws://192.168.0.3:3333',
+      reason: 'default-network-lost',
+      stage: 'closed',
+      attempts: [
+        { kind: 'ws', path: 'lan', endpoint: 'ws://192.168.0.3:3333', stage: 'open', ok: true, reason: 'connected', rttMs: 18 },
+        { kind: 'rtc', path: 'rtc-relay', endpoint: 'wss://relay.example/ws', stage: 'error', ok: false, reason: 'timeout', rttMs: 1500 },
+      ],
+    });
+  });
+
   it('removes native listeners when projection failure disposes the socket', async () => {
     const { removes, add } = listenerMock();
     plugin.addListener.mockImplementation(add);

@@ -740,7 +740,18 @@ if ((message || !intent || !renderRemoteWindow || !onRequestRemoteWindowStreamSt
       workspaceAtlasSelect: shared && overlay.workspaceAtlasSelect
         ? id => { const ref = savedRef(id); if ((ref)) { overlay.workspaceAtlasSelect?.(ref); } } : undefined,
       onAcceptSupportedGroup,
-      onSharedGroupMembersChanged,
+      onSharedGroupMembersChanged: onSharedGroupMembersChanged
+        ? (incomingMembers) => {
+            const incomingIds = new Set(incomingMembers.map((member) => member.targetId));
+            const liveWindows = shared ?? [];
+            const hasLiveRemoval = liveWindows.some((win) => !incomingIds.has(win.streamTargetId));
+            if (liveWindows.length > 0 && !hasLiveRemoval) return;
+            onSharedGroupMembersChanged(
+              incomingMembers,
+              catalogTargetsRef.current.length > 0 ? catalogTargetsRef.current : liveWindows,
+            );
+          }
+        : undefined,
       resolveLaunchTarget: (selected, targets) => {
   const memberIndex = members.indexOf(savedRef(selected.streamTargetId));
   const kind = kinds[memberIndex];

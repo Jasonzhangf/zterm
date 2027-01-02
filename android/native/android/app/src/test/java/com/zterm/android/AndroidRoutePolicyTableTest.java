@@ -33,6 +33,9 @@ public final class AndroidRoutePolicyTableTest {
                 "default-network-lost", true, false, true, false));
         assertEquals(AndroidRouteDecisionEngine.NetworkRetireAction.FAIL_AND_SCHEDULE_BACKOFF,
             AndroidRouteDecisionEngine.decideNetworkRetireAction(
+                "default-network-lost", true, false, true, false, true));
+        assertEquals(AndroidRouteDecisionEngine.NetworkRetireAction.FAIL_AND_SCHEDULE_BACKOFF,
+            AndroidRouteDecisionEngine.decideNetworkRetireAction(
                 "default-network-lost", true, false, true, true));
     }
 
