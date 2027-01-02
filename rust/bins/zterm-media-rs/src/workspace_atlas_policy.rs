@@ -2,6 +2,7 @@
 
 include!("generated/workspace_atlas_policy_tables.rs");
 use appsdk_table_engine::find_rule;
+use pipeline_runtime::operators::flag_lut::{FlagRow, FlagRowPolicy, ANY, IS, NOT};
 pub(crate) use zterm_network::atlas_bandwidth_policy::{
     resolve_atlas_bandwidth_strategy, resolve_atlas_packing_mode_for_policy,
     AtlasBandwidthStrategy, AtlasBandwidthStrategySpec, AtlasPackingMode, AtlasPolicyOverride,
@@ -51,4 +52,21 @@ pub(crate) fn decide_atlas_packing_mode(
         .ok()
         .flatten()
         .map_or(AtlasPackingMode::UniformNative, |r| r.4)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AtlasFocusPromotionAction {
+    Skip,
+    UpdateTilesInPlace,
+    RebuildCaptureInReconcile,
+}
+
+pub(crate) fn decide_atlas_focus_promotion_action(
+    mode_is_primary_quarter: bool,
+    primaries_changed: bool,
+    canvas_matches_capture: bool,
+) -> AtlasFocusPromotionAction {
+    ATLAS_FOCUS_PROMOTION_POLICY
+        .decide([mode_is_primary_quarter, primaries_changed, canvas_matches_capture])
+        .unwrap_or(AtlasFocusPromotionAction::Skip)
 }

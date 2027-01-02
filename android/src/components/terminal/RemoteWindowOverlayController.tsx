@@ -591,7 +591,7 @@ return true;
     dualStreamState: dualStreamSwitch,
     setDualStreamState: setDualStreamSwitch,
     setFocusedWindowId,
-    updateFocus,
+    updateFocus, atlasPrimaryTargetIds: workspaceAtlasPrimaryTargetIds, atlasPolicyOverride,
   });
   const bodySubscriptionSuppressed = lockedSlice.isPickerOrEnumerating || lockedSlice.isFullscreen;
   const quickBarSuppressed = pipActive || (!embedded && bodySubscriptionSuppressed);

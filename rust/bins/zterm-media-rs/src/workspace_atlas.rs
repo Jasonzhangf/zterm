@@ -1815,4 +1815,36 @@ mod tests {
         assert_eq!(agg.effective_override, AtlasPolicyOverride::Auto);
         remove_subscriber_atlas_intent(sid, 7);
     }
+
+    #[test]
+    fn focus_promotion_action_table_is_exhaustive_and_checks_canvas_dims() {
+        for mode_is_primary_quarter in [false, true] {
+            for primaries_changed in [false, true] {
+                for canvas_matches_capture in [false, true] {
+                    let expected = match (mode_is_primary_quarter, primaries_changed, canvas_matches_capture) {
+                        (true, true, true) => AtlasFocusPromotionAction::UpdateTilesInPlace,
+                        (true, true, false) => AtlasFocusPromotionAction::RebuildCaptureInReconcile,
+                        _ => AtlasFocusPromotionAction::Skip,
+                    };
+                    assert_eq!(
+                        decide_atlas_focus_promotion_action(
+                            mode_is_primary_quarter,
+                            primaries_changed,
+                            canvas_matches_capture,
+                        ),
+                        expected,
+                    );
+                }
+            }
+        }
+        // Canvas growth (1440x800 -> 1800x800) and shrink (1800x800 -> 1440x800) must rebuild capture.
+        assert_eq!(
+            decide_atlas_focus_promotion_action(true, true, (1440, 800) == (1800, 800)),
+            AtlasFocusPromotionAction::RebuildCaptureInReconcile,
+        );
+        assert_eq!(
+            decide_atlas_focus_promotion_action(true, true, (1800, 800) == (1440, 800)),
+            AtlasFocusPromotionAction::RebuildCaptureInReconcile,
+        );
+    }
 }
