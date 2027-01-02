@@ -1299,6 +1299,42 @@ describe('session context remote window runtime', () => {
     expect(sendStreamInput).toHaveBeenCalledWith('stream-1', envelope, 'reliable');
   });
 
+  it('records remote-window input on receiver runtime to arm input-no-frame stall detection even on fallback path', () => {
+    const ws = makeSocket();
+    const recordInput = vi.fn(() => true);
+    const sendInputEvent = vi.fn(() => 'req-1');
+
+    sendRemoteWindowInputRuntime({
+      sessionId: 'session-1',
+      payload: {
+        streamId: 'stream-1',
+        targetId: 'target-1',
+        event: { kind: 'key', phase: 'down', key: 'a', code: 'KeyA', text: 'a' },
+      },
+      sessions: [baseSession],
+      daemonConnection: makeDaemonConnection(ws),
+      remoteWindowMessageRuntime: {
+        requestTargets: vi.fn(),
+        requestStreamStart: vi.fn(),
+        requestStreamClose: vi.fn(),
+        sendStreamQuality: vi.fn(),
+        sendStreamUpdateFocus: vi.fn(),
+        sendStreamIceCandidate: vi.fn(),
+        stopStream: vi.fn(),
+        sendInputEvent,
+      },
+      remoteWindowReceiverRuntime: {
+        startStream: vi.fn(),
+        stopStream: vi.fn(() => true),
+        recordInput,
+      },
+      sendSocketPayload: vi.fn(),
+    });
+
+    expect(recordInput).toHaveBeenCalledWith('stream-1');
+    expect(sendInputEvent).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects remote-window input without an open stream transport', () => {
     expect(() => sendRemoteWindowInputRuntime({
       sessionId: 'session-1',

@@ -282,13 +282,31 @@ fn chip_classify_receiver_decode_evidence(
         .input
         .armed, (), |_| Some( folded.deltas.frames_decoded_delta), |_| None)
         .flatten();
-    let receive_progressed = logic::and(
-        !folded.input.track_ended,
-        cmp::gt(folded.deltas.frames_received_delta.unwrap_or(0.0), 0.0),
+    let prev_counters = folded.input.previous.as_ref().map(|p| &p.counters);
+    let bytes_delta = clamped_delta(
+        folded.input.counters.bytes_received,
+        prev_counters.and_then(|p| p.bytes_received),
+    )
+    .unwrap_or(0.0);
+    let packets_delta = clamped_delta(
+        folded.input.counters.packets_received,
+        prev_counters.and_then(|p| p.packets_received),
+    )
+    .unwrap_or(0.0);
+    let has_rtp_rx_progress = logic::or(
+        logic::or(
+            cmp::gt(folded.deltas.frames_received_delta.unwrap_or(0.0), 0.0),
+            cmp::ge(bytes_delta, 1024.0),
+        ),
+        cmp::ge(packets_delta, 2.0),
     );
+    let receive_progressed = logic::and(!folded.input.track_ended, has_rtp_rx_progress);
     let distress = logic::or(
-        cmp::gt(folded.deltas.pli_delta.unwrap_or(0.0), 0.0),
-        cmp::gt(folded.deltas.freeze_delta.unwrap_or(0.0), 0.0),
+        logic::or(
+            cmp::gt(folded.deltas.pli_delta.unwrap_or(0.0), 0.0),
+            cmp::gt(folded.deltas.freeze_delta.unwrap_or(0.0), 0.0),
+        ),
+        cmp::gt(folded.deltas.packet_loss_ratio.unwrap_or(0.0), 0.0),
     );
     let input_pending_frame = folded
         .input
@@ -782,6 +800,10 @@ mod tests {
             ReceiverDecodeStallPolicyRow { id: "inp-esc".into(), evidence: "input-no-frame".into(), already_escalated: Some(false), min_stalled_ticks: 5, min_stall_duration_ms: 8_000.0, action: "escalate".into(), media_stalled: true },
             ReceiverDecodeStallPolicyRow { id: "inp-kf".into(), evidence: "input-no-frame".into(), already_escalated: Some(false), min_stalled_ticks: 2, min_stall_duration_ms: 2_500.0, action: "request-keyframe".into(), media_stalled: true },
             ReceiverDecodeStallPolicyRow { id: "inp-obs".into(), evidence: "input-no-frame".into(), already_escalated: Some(false), min_stalled_ticks: 1, min_stall_duration_ms: 0.0, action: "observe".into(), media_stalled: false },
+            ReceiverDecodeStallPolicyRow { id: "stall-after-esc".into(), evidence: "decode-stalled".into(), already_escalated: Some(true), min_stalled_ticks: 1, min_stall_duration_ms: 0.0, action: "observe".into(), media_stalled: true },
+            ReceiverDecodeStallPolicyRow { id: "stall-esc".into(), evidence: "decode-stalled".into(), already_escalated: Some(false), min_stalled_ticks: 6, min_stall_duration_ms: 10_000.0, action: "escalate".into(), media_stalled: true },
+            ReceiverDecodeStallPolicyRow { id: "stall-kf".into(), evidence: "decode-stalled".into(), already_escalated: Some(false), min_stalled_ticks: 2, min_stall_duration_ms: 0.0, action: "request-keyframe".into(), media_stalled: true },
+            ReceiverDecodeStallPolicyRow { id: "stall-obs".into(), evidence: "decode-stalled".into(), already_escalated: Some(false), min_stalled_ticks: 1, min_stall_duration_ms: 0.0, action: "observe".into(), media_stalled: false },
         ]
     }
 
@@ -904,5 +926,142 @@ mod tests {
             .unwrap();
         assert_eq!(settled_idle.decision_id, "idle");
         assert!(!settled_idle.media_stalled);
+    }
+
+    #[test]
+    fn rtp_bytes_or_packet_loss_without_decoded_frames_triggers_stall_recovery() {
+        let table = default_stall_table();
+        let chips = receiver_stats_recovery_chips();
+
+        // Advancing bytes_received with flat frames_received and frames_decoded triggers request-keyframe then escalate.
+        let mut mem = initial_decode_stall_memory();
+        let mut prev = ReceiverStatsBaseline {
+            sampled_at_ms: 0.0,
+            counters: ReceiverRawCounters {
+                bytes_received: Some(1_000.0),
+                packets_received: Some(10.0),
+                packets_lost: Some(0.0),
+                frames_received: Some(5.0),
+                frames_decoded: Some(5.0),
+                ..counters()
+            },
+        };
+        let mut actions = Vec::new();
+        for tick_idx in 1..=6 {
+            let now_ms = (tick_idx * 2_000) as f64;
+            let out = chips
+                .run(
+                    &DEFAULT_RECEIVER_ENGINE_COLD_POLICY,
+                    ReceiverStatsRecoveryRequest {
+                        table: table.clone(),
+                        input: ReceiverStatsTickInput {
+                            memory: mem,
+                            previous: Some(prev),
+                            counters: ReceiverRawCounters {
+                                bytes_received: Some(1_000.0 + (tick_idx * 4_096) as f64),
+                                packets_received: Some(10.0 + (tick_idx * 4) as f64),
+                                packets_lost: Some(0.0),
+                                frames_received: Some(5.0),
+                                frames_decoded: Some(5.0),
+                                ..counters()
+                            },
+                            now_ms,
+                            armed: true,
+                            track_ended: false,
+                            last_input_at_ms: None,
+                        },
+                    },
+                )
+                .unwrap();
+            actions.push(out.action);
+            mem = out.memory;
+            prev = out.baseline;
+        }
+        assert_eq!(
+            actions,
+            vec!["observe", "request-keyframe", "request-keyframe", "request-keyframe", "request-keyframe", "escalate"]
+        );
+
+        // Advancing packets_lost (packet_loss_ratio > 0) with flat bytes/frames triggers decode-stalled.
+        let loss_out = chips
+            .run(
+                &DEFAULT_RECEIVER_ENGINE_COLD_POLICY,
+                ReceiverStatsRecoveryRequest {
+                    table: table.clone(),
+                    input: ReceiverStatsTickInput {
+                        memory: ReceiverDecodeStallMemory {
+                            stalled_ticks: 1,
+                            stall_started_at_ms: Some(0.0),
+                            escalated: false,
+                            last_decode_progress_at_ms: None,
+                        },
+                        previous: Some(ReceiverStatsBaseline {
+                            sampled_at_ms: 0.0,
+                            counters: ReceiverRawCounters {
+                                bytes_received: Some(1_000.0),
+                                packets_received: Some(10.0),
+                                packets_lost: Some(0.0),
+                                frames_received: Some(5.0),
+                                frames_decoded: Some(5.0),
+                                ..counters()
+                            },
+                        }),
+                        counters: ReceiverRawCounters {
+                            bytes_received: Some(1_000.0),
+                            packets_received: Some(10.0),
+                            packets_lost: Some(5.0),
+                            frames_received: Some(5.0),
+                            frames_decoded: Some(5.0),
+                            ..counters()
+                        },
+                        now_ms: 2_000.0,
+                        armed: true,
+                        track_ended: false,
+                        last_input_at_ms: None,
+                    },
+                },
+            )
+            .unwrap();
+        assert_eq!(loss_out.action, "request-keyframe");
+        assert!(loss_out.media_stalled);
+
+        // Static VFR (unchanged bytes/packets/loss/frames) stays decode-idle -> reset.
+        let static_out = chips
+            .run(
+                &DEFAULT_RECEIVER_ENGINE_COLD_POLICY,
+                ReceiverStatsRecoveryRequest {
+                    table,
+                    input: ReceiverStatsTickInput {
+                        memory: initial_decode_stall_memory(),
+                        previous: Some(ReceiverStatsBaseline {
+                            sampled_at_ms: 0.0,
+                            counters: ReceiverRawCounters {
+                                bytes_received: Some(1_000.0),
+                                packets_received: Some(10.0),
+                                packets_lost: Some(0.0),
+                                frames_received: Some(5.0),
+                                frames_decoded: Some(5.0),
+                                ..counters()
+                            },
+                        }),
+                        counters: ReceiverRawCounters {
+                            bytes_received: Some(1_000.0),
+                            packets_received: Some(10.0),
+                            packets_lost: Some(0.0),
+                            frames_received: Some(5.0),
+                            frames_decoded: Some(5.0),
+                            ..counters()
+                        },
+                        now_ms: 2_000.0,
+                        armed: true,
+                        track_ended: false,
+                        last_input_at_ms: None,
+                    },
+                },
+            )
+            .unwrap();
+        assert_eq!(static_out.action, "reset");
+        assert_eq!(static_out.decision_id, "idle");
+        assert!(!static_out.media_stalled);
     }
 }

@@ -156,6 +156,7 @@ interface RemoteWindowReceiverRuntimeLike {
     stopRemote?: (streamId: string) => Promise<void>;
   }) => Promise<RemoteWindowReceiverStartResult>;
   stopStream: (streamId: string) => boolean;
+  recordInput?: (streamId: string) => boolean;
   sendStreamInput?: (
     streamId: string,
     envelope: unknown,
@@ -842,6 +843,7 @@ const sendDataChannelInput = options.remoteWindowReceiverRuntime?.sendStreamInpu
   ? (streamId: string, envelope: unknown, lane: 'reliable' | 'continuous') =>
       options.remoteWindowReceiverRuntime!.sendStreamInput!(streamId, envelope, lane)
   : undefined;
+options.remoteWindowReceiverRuntime?.recordInput?.(options.payload.streamId);
 return options.remoteWindowMessageRuntime.sendInputEvent(targetSessionId, {
     ws,
     payload: options.payload,

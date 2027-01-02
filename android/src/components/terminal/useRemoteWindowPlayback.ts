@@ -841,6 +841,19 @@ if ((!waitingOrStreaming || !receiverMediaStream)) return undefined;
                         && !decoded
                         && !sent,
                       );
+          const bytesAdvanced = Boolean(
+                        sameIdentity
+                        && sample.bytesReceived !== null
+                        && previous?.bytesReceived !== null
+                        && sample.bytesReceived - previous.bytesReceived >= 1024,
+                      );
+          const decodeStalled = Boolean(
+                        sameIdentity
+                        && sample.framesDecoded !== undefined
+                        && previous?.framesDecoded !== undefined
+                        && sample.framesDecoded === previous.framesDecoded,
+                      );
+          const receiveWithoutDecode = bytesAdvanced && decodeStalled;
           const surfaceEvicted = Boolean(
                         health.resumed
                         && playbackStatsRef.current.decodedFirstFrameAt !== null
@@ -852,6 +865,8 @@ if ((!waitingOrStreaming || !receiverMediaStream)) return undefined;
                         : unchanged && advanced ? 'rtcp-progress'
                         : unchanged && sent ? 'sent-without-receive'
                         : peerUnresponsive ? 'peer-unresponsive'
+                        : receiveWithoutDecode
+                          ? (health.resumed ? 'resumed-receive-without-decode' : 'receive-without-decode')
                         : currentSample && track?.muted && health.resumed && sameIdentity && unchanged && sample.bytesReceived !== null
                           ? 'resumed-muted-without-progress'
                         : currentSample && track?.muted && (!sameIdentity || unchanged || sample.bytesReceived === null)
@@ -884,6 +899,10 @@ if ((!waitingOrStreaming || !receiverMediaStream)) return undefined;
                   ? (health.resumed
                       ? 'remote window video peer unresponsive after foreground resume'
                       : 'remote window video peer unresponsive')
+                  : action === 'decode-stall' || action === 'resumed-decode-stall'
+                    ? (health.resumed
+                        ? 'remote window video decode stalled after foreground resume'
+                        : 'remote window video decode stalled while receiving data')
                   : action === 'resumed-muted'
                     ? 'remote window video track remained muted after foreground resume'
                   : health.resumed
