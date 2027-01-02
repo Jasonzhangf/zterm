@@ -298,6 +298,7 @@ try {
             || focusChanged
             || (now - lastThumbnailDrawAt) >= THUMBNAIL_STEP_INTERVAL_MS;
           const drawSingleThumbnail = (windowSlot: RemoteWindowCompositeCanvasSlot, thumbnail: HTMLCanvasElement): boolean => {
+if (thumbnail.dataset?.hubPreviewConsumer === 'true') return false;
 let thumbCtx = thumbnailContexts.get(thumbnail) ?? null;
 if ((!thumbCtx)) {
   thumbCtx = thumbnail.getContext('2d', { alpha: false }) ?? thumbnail.getContext('2d');

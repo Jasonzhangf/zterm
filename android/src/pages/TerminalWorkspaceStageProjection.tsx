@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  DecodedStreamPreviewCanvas,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
   applyQuadRailSelection,
   buildMediaSourceKey,
@@ -1298,16 +1299,20 @@ return {
                   {single ? (
                     <small>更新主机可实时预览</small>
                   ) : (
-                    <canvas
+                    <DecodedStreamPreviewCanvas
                       key={JSON.stringify([streamHostKey, stream.targetRef])}
-                      data-preview-canvas="true"
-                      data-main-stage-preview={onMainStage ? 'true' : undefined}
-                      ref={(canvas) => {
-if ((!previews)) return undefined;
-if ((canvas)) previews.set(stream.targetRef, canvas);
-else previews.delete(stream.targetRef);
-return undefined;
-}}
+                      sourceKey={buildMediaSourceKey(
+                        resolveWorkspaceHostByConnectionRef(workspaceHosts ?? [], stream.connectionRef)?.daemonHostId || stream.connectionRef,
+                        stream.targetRef,
+                      )}
+                      minIntervalMs={120}
+                      preferGpu
+                      mainStagePreview={onMainStage}
+                      fallbackCanvasRef={(canvas) => {
+                        if (!previews) return;
+                        if (canvas) previews.set(stream.targetRef, canvas);
+                        else previews.delete(stream.targetRef);
+                      }}
                     />
                   )}
                   {!isPreviewTile ? <span>{appLabel}</span> : null}

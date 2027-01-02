@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { paintTuiBufferPreviewToCanvas } from '../terminal/tui-preview-canvas';
 import {
   buildMediaSourceKey,
   createDecodedCanvasConsumer,
@@ -224,5 +225,115 @@ describe('media-decode decoupled frame source hub', () => {
     unsubDirect();
     unalias();
     unpublish();
+  });
+
+  it('deduplicates unchanged frameSeq, supports eventDriven without rAF, and throttles via minIntervalMs', () => {
+    const hub = createDecodedFrameSourceHub();
+    const key = buildMediaSourceKey('host-dedupe', 'win-1');
+    const src = makeCanvas(640, 360).canvas;
+    const dst = makeCanvas(10, 10);
+    const rafSpy = vi.fn(() => 1);
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      requestAnimationFrame: rafSpy,
+      cancelAnimationFrame: vi.fn(),
+    };
+
+    try {
+      const unpublish = hub.publishSource(key, {
+        streamId: 's-dedupe',
+        targetId: 'win-1',
+        getDrawable: () => src,
+      });
+      const consumer = createDecodedCanvasConsumer({
+        hub,
+        keyOrAlias: key,
+        consumerKind: 'preview',
+        getCanvas: () => dst.canvas,
+        runRafSync: true,
+        eventDriven: true,
+      });
+
+      expect(rafSpy).not.toHaveBeenCalled();
+      expect(dst.drawImage).toHaveBeenCalledTimes(1);
+
+      // Advance to frameSeq=1 -> paints.
+      hub.notifyFrame(key);
+      expect(dst.drawImage).toHaveBeenCalledTimes(2);
+      // Repeated paintOnce at same frameSeq=1 -> skipped.
+      expect(consumer.paintOnce()).toBe(false);
+      expect(dst.drawImage).toHaveBeenCalledTimes(2);
+
+      // Throttled consumer ignores immediate burst frames.
+      const throttledDst = makeCanvas(10, 10);
+      const throttled = createDecodedCanvasConsumer({
+        hub,
+        keyOrAlias: key,
+        consumerKind: 'preview',
+        getCanvas: () => throttledDst.canvas,
+        eventDriven: true,
+        minIntervalMs: 5_000,
+      });
+      expect(throttledDst.drawImage).toHaveBeenCalledTimes(1);
+      hub.notifyFrame(key);
+      expect(throttledDst.drawImage).toHaveBeenCalledTimes(1);
+
+      throttled.dispose();
+      consumer.dispose();
+      unpublish();
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    }
+  });
+
+  it('uses WebGL2 painter when preferGpu is enabled and falls back cleanly to 2D', () => {
+    const hub = createDecodedFrameSourceHub();
+    const key = buildMediaSourceKey('host-gpu', 'win-1');
+    const src = makeCanvas(640, 360).canvas;
+    const dst2d = makeCanvas(640, 360);
+
+    const unpublish = hub.publishSource(key, {
+      streamId: 's-gpu',
+      targetId: 'win-1',
+      getDrawable: () => src,
+    });
+    const consumer = createDecodedCanvasConsumer({
+      hub,
+      keyOrAlias: key,
+      consumerKind: 'floating',
+      getCanvas: () => dst2d.canvas,
+      preferGpu: true,
+      eventDriven: true,
+    });
+    expect(dst2d.drawImage).toHaveBeenCalledTimes(1);
+    consumer.dispose();
+    unpublish();
+  });
+
+  it('paints lightweight TUI buffer preview onto canvas safely for populated and empty buffers', () => {
+    const fillRect = vi.fn();
+    const fillText = vi.fn();
+    const canvas = {
+      width: 10,
+      height: 10,
+      getContext: vi.fn(() => ({ fillStyle: '', font: '', textBaseline: '', fillRect, fillText })),
+    } as unknown as HTMLCanvasElement;
+
+    expect(paintTuiBufferPreviewToCanvas(canvas, { cols: 80, rows: 24, lines: [] })).toBe(true);
+    expect(fillRect).toHaveBeenCalledTimes(1);
+    expect(fillText).not.toHaveBeenCalled();
+
+    expect(
+      paintTuiBufferPreviewToCanvas(canvas, {
+        cols: 80,
+        rows: 24,
+        lines: [{ index: 0, text: 'hello zterm', spans: [] } as any],
+      }),
+    ).toBe(true);
+    expect(fillText).toHaveBeenCalledWith('hello zterm', 8, 8, expect.any(Number));
   });
 });

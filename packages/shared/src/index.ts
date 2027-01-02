@@ -126,6 +126,8 @@ export * from './operators/file-hub-chips';
 export * from './operators/clipboard-hub-chips';
 export * from './operators/transfer-hub-policy';
 export * from './media-decode/index';
+export * from './react/decoded-stream-preview-canvas';
+export * from './terminal/tui-preview-canvas';
 export * from './remote-window/android-host-controls';
 export * from './remote-window/render-port-registry';
 export * from './file-hub/quick-transfer-policy';

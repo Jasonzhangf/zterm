@@ -642,6 +642,62 @@ describe('TerminalStageShell shared PaneStage integration (red baseline)', () =>
     expect(unfocusedWidthModeCalls).toHaveLength(0);
   });
 
+  it('renders lightweight tui-preview-canvas instead of full TerminalView DOM when sessionBufferStore is provided', async () => {
+    const { TerminalStageShell } = await import('./TerminalPageStageShell');
+    const listeners = new Set<() => void>();
+    const bufferStore = {
+      getSnapshot: () => ({
+        revision: 1,
+        buffer: { cols: 80, rows: 24, lines: [{ index: 0, text: 'preview row', spans: [] }] },
+      }),
+      subscribe: (_id: string, cb: () => void) => {
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+    } as any;
+
+    render(
+      <TerminalStageShell
+        interactiveSession={{ id: 'tui-active', sessionName: 'active' } as any}
+        sessionBufferStore={bufferStore}
+        renderedPaneSessions={[
+          { id: 'tui-active', sessionName: 'active' } as any,
+          { id: 'tui-preview', sessionName: 'preview' } as any,
+        ]}
+        visiblePaneEntries={[
+          { pane: { id: 'p3', size: 0.5, tabs: [], activeTabId: 't3' } as any, paneIndex: 0, session: { id: 'tui-active', sessionName: 'active' } as any },
+          { pane: { id: 'p4', size: 0.5, tabs: [], activeTabId: 't4' } as any, paneIndex: 1, session: { id: 'tui-preview', sessionName: 'preview' } as any },
+        ]}
+        splitVisible
+        quadLayout="bottom"
+        activePaneId="p3"
+        terminalChromeBottomPx={0}
+        terminalKeyboardRequested={false}
+        isAndroid
+        onResize={vi.fn()}
+        onTerminalWidthModeChange={vi.fn()}
+        handleTerminalViewportChange={vi.fn()}
+        handleSwipeTab={vi.fn()}
+        handleActiveTerminalActivateInput={vi.fn()}
+        onActivatePane={vi.fn()}
+        focusNonce={0}
+        terminalFontSize={12}
+        terminalThemeId="default"
+        terminalWidthMode="adaptive-phone"
+        absoluteLineNumbersVisible={false}
+        copySelection={{ active: false, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null }}
+        onLongPressRow={vi.fn()}
+      />,
+    );
+
+    const shells = screen.getAllByTestId('terminal-pane-shell');
+    const focusedShell = shells.find((el) => el.getAttribute('data-pane-id') === 'p3')!;
+    const unfocusedShell = shells.find((el) => el.getAttribute('data-pane-id') === 'p4')!;
+    expect(focusedShell.querySelector('[data-testid="tui-preview-canvas"]')).toBeNull();
+    expect(unfocusedShell.querySelector('[data-testid="tui-preview-canvas"]')).not.toBeNull();
+    expect(unfocusedShell.querySelector('[data-testid="terminal-view"]')).toBeNull();
+  });
+
   it('hides detachedToFloating pane from preview rail and main stage while keeping its DOM node mounted offscreen', async () => {
     const { TerminalStageShell } = await import('./TerminalPageStageShell');
     const renderStage = (detachedP1: boolean, detachedP2: boolean) => (

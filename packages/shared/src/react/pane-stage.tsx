@@ -109,6 +109,7 @@ export const DETACHED_OFFSCREEN_FRAME_STYLE: CSSProperties = {
   overflow: 'hidden',
   zIndex: -1,
   clipPath: 'inset(100%)',
+  contain: 'layout style paint',
 };
 
 function PaneFrame<TTabId extends string>({
