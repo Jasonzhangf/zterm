@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "policy_version": "2026-12-23.2",
+  "policy_version": "2026-12-23.3",
   "baseline_commit": "59658b28",
   "locked": true,
-  "lock_sha256": "f441a4b44dec2d12263e9981c94716ed3ed9deeedf4b01c0f6fda57ca3e4b2ea",
+  "lock_sha256": "2a8530545a41a63ad7513059a647d327d72b3c0e25b1474590a1f5a804868f04",
   "profile": {
     "ice": {
       "public_p2p_delay_ms": 0,
@@ -53,9 +53,9 @@
       "compact_idr_max_qp": 44
     },
     "probe": {
-      "wan_clean_ticks_required": 4,
-      "wan_step_num": 120,
-      "wan_step_add_bps": 1000000,
+      "wan_clean_ticks_required": 8,
+      "wan_step_num": 108,
+      "wan_step_add_bps": 350000,
       "wan_max_jitter_ms": 50,
       "relay_clean_ticks_required": 10,
       "relay_step_num": 108,

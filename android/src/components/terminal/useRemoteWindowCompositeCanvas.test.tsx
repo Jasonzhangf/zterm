@@ -670,4 +670,115 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     expect(main.drawImage).toHaveBeenCalledTimes(1);
     expect(small.drawImage).not.toHaveBeenCalled();
   });
+
+  it('does not advance lastPresentedFrames when focusRenderer.draw returns false and reports lost context after resume', async () => {
+    vi.useFakeTimers();
+    await import('../../lib/native-lifecycle-channel');
+    const receiver = {} as MediaStream;
+    const video = document.createElement('video');
+    Object.defineProperties(video, {
+      readyState: { value: 2, configurable: true },
+      videoWidth: { value: 1800, configurable: true },
+      videoHeight: { value: 1000, configurable: true },
+    });
+    video.srcObject = receiver;
+    const focus = document.createElement('canvas');
+    let lost = false;
+    const gl = {
+      VERTEX_SHADER: 1,
+      FRAGMENT_SHADER: 2,
+      COMPILE_STATUS: 3,
+      LINK_STATUS: 4,
+      ARRAY_BUFFER: 5,
+      STATIC_DRAW: 6,
+      FLOAT: 7,
+      UNPACK_FLIP_Y_WEBGL: 8,
+      TEXTURE0: 9,
+      TEXTURE_2D: 10,
+      TEXTURE_WRAP_S: 11,
+      TEXTURE_WRAP_T: 12,
+      TEXTURE_MIN_FILTER: 13,
+      TEXTURE_MAG_FILTER: 14,
+      CLAMP_TO_EDGE: 15,
+      LINEAR: 16,
+      RGBA: 17,
+      UNSIGNED_BYTE: 18,
+      TRIANGLES: 19,
+      createShader: vi.fn(() => ({})),
+      shaderSource: vi.fn(),
+      compileShader: vi.fn(),
+      getShaderParameter: vi.fn(() => true),
+      deleteShader: vi.fn(),
+      createProgram: vi.fn(() => ({})),
+      attachShader: vi.fn(),
+      linkProgram: vi.fn(),
+      getProgramParameter: vi.fn(() => true),
+      deleteProgram: vi.fn(),
+      createBuffer: vi.fn(() => ({})),
+      deleteBuffer: vi.fn(),
+      createTexture: vi.fn(() => ({})),
+      deleteTexture: vi.fn(),
+      useProgram: vi.fn(),
+      getAttribLocation: vi.fn(() => 0),
+      bindBuffer: vi.fn(),
+      bufferData: vi.fn(),
+      enableVertexAttribArray: vi.fn(),
+      vertexAttribPointer: vi.fn(),
+      getUniformLocation: vi.fn(() => ({})),
+      uniform1i: vi.fn(),
+      uniform4f: vi.fn(),
+      pixelStorei: vi.fn(),
+      activeTexture: vi.fn(),
+      bindTexture: vi.fn(),
+      texParameteri: vi.fn(),
+      texImage2D: vi.fn(),
+      viewport: vi.fn(),
+      drawArrays: vi.fn(),
+      isContextLost: vi.fn(() => lost),
+    };
+    focus.getContext = vi.fn((id: string) => (id === 'webgl2' ? gl : null)) as unknown as HTMLCanvasElement['getContext'];
+    const slot = { windowId: 'w1', offsetX: 0, offsetY: 0, width: 1800, height: 1000 };
+    const onProjectionError = vi.fn();
+    let draw!: (frame: RemoteWindowDecodedFrame) => void;
+
+    renderHook(() => useRemoteWindowCompositeCanvas({
+      layout: { windows: [slot], canvasWidth: 1800, canvasHeight: 1000, atlasBoundsKnown: true, layoutGeneration: 1 },
+      focusedWindow: slot,
+      overviewCropVisible: false,
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      videoElementRef: { current: video },
+      overviewVideoElementRef: { current: null },
+      overviewCanvasRef: { current: null },
+      focusDisplayCanvasRef: { current: focus },
+      thumbnailCanvasRefs: { current: new Map() },
+      onProjectionError,
+      subscribeDecodedFrame: (callback) => { draw = callback; return () => {}; },
+    }));
+
+    act(() => draw({ video, lane: 'focus', presentedFrames: 5 }));
+    expect(gl.drawArrays).toHaveBeenCalledTimes(1);
+
+    // Silent loss on frame 6 must NOT advance lastPresentedFrames.
+    lost = true;
+    act(() => draw({ video, lane: 'focus', presentedFrames: 6 }));
+    expect(gl.drawArrays).toHaveBeenCalledTimes(1);
+
+    // Restoring before the 1500ms timer cancels failure and redraws frame 5, then frame 6 paints.
+    lost = false;
+    focus.dispatchEvent(new Event('webglcontextrestored'));
+    expect(gl.drawArrays).toHaveBeenCalledTimes(2);
+    act(() => draw({ video, lane: 'focus', presentedFrames: 6 }));
+    expect(gl.drawArrays).toHaveBeenCalledTimes(3);
+    expect(onProjectionError).not.toHaveBeenCalled();
+
+    // If context remains lost after native foreground resume for 1500ms, report error.
+    lost = true;
+    act(() => {
+      window.ZTermNativeLifecycle?.notifyForegroundResume();
+      vi.advanceTimersByTime(1500);
+    });
+    expect(onProjectionError).toHaveBeenCalledWith('remote window focus canvas WebGL context stayed lost after resume');
+    vi.useRealTimers();
+  });
 });

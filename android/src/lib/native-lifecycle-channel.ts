@@ -1,3 +1,5 @@
+import { notifyDecodedSurfaceForegroundResume } from '@zterm/shared';
+
 type ForegroundResumeHandler = () => void;
 
 export interface NativeLifecycleChannel {
@@ -16,6 +18,7 @@ const networkHandlers = new Set<ForegroundResumeHandler>();
 let pendingForegroundResume = false;
 
 function notifyForegroundResume(): void {
+  notifyDecodedSurfaceForegroundResume();
 if ((handlers.size === 0)) {
 pendingForegroundResume = true;
 return;
