@@ -1,4 +1,4 @@
-import { harmonyContinuationSignalChannel } from '@zterm/shared';
+import { harmonyContinuationSignalChannel, resolvePanelActiveTab } from '@zterm/shared';
 import {
   canSplitSinglePaneFormFactor,
   decideHarmonyContinuationAdaptation,
@@ -220,7 +220,7 @@ function retargetVirtualDisplaysForTarget(
 
 function promoteSinglePaneToTwoPanes(workspace: AndroidWorkspaceState): AndroidWorkspaceState {
   const pane = workspace.panes[0]!;
-  const activeTab = pane.tabs.find((tab) => tab.id === pane.activeTabId) ?? pane.tabs[0]!;
+  const activeTab = resolvePanelActiveTab(pane, { fallbackToFirst: true })!;
   const secondTab = pane.tabs.find((tab) => tab.id !== activeTab.id)!;
   const remainingPrimaryTabs: AndroidWorkspaceTab[] = pane.tabs.filter((tab) => tab.id !== secondTab.id);
   const secondaryPaneId = `${pane.id}-cont-2`;

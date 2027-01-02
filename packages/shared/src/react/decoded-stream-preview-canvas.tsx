@@ -46,6 +46,8 @@ export function DecodedStreamPreviewCanvas({
       eventDriven: true,
       preferGpu,
       minIntervalMs,
+      fitToClientBox: true,
+      maxPixelDimension: 480,
       onFrameAvailability: (hasFrame) => {
         const active = hub.hasSource(sourceKey);
         setHubActive((prev) => (prev === active ? prev : active));

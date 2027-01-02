@@ -2,7 +2,7 @@ import { REOPEN } from './useWorkspaceBook.tables.generated';
 // @policy-pep
 import { decideWorkspaceFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { generateWorkspaceId } from '@zterm/shared';
+import { generateWorkspaceId, resolvePanelContent } from '@zterm/shared';
 import {
   createEmptyWorkspaceBook, readPersistedWorkspace, readPersistedWorkspaceBook, persistWorkspaceBook, workspaceStreamMetadata,
 } from '../lib/workspace-persistence';
@@ -88,7 +88,7 @@ function openSelectedStream(book: WorkspaceBook, selected: WorkspaceStreamSelect
   let exact: StreamSlot | undefined;
   const appWindows = new Map<string, StreamSlot>();
   for (const page of pages) for (const pane of page.layout.panes) {
-      const rawContent = pane.tabs.find(tab => tab.id === pane.activeTabId)?.content;
+      const rawContent = resolvePanelContent(pane, { fallbackToFirst: false });
       const content: WorkspaceStreamSelection | null =
         rawContent && rawContent.kind !== 'tui' && rawContent.connectionRef === selected.connectionRef
           ? rawContent

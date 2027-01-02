@@ -142,6 +142,7 @@ function TerminalPageComponent({
   renderDebugConsole,
   renderFileBrowser,
   renderRemoteWindow,
+  workspaceTabHidden = false,
   workspaceEditing,
   workspaceCandidate,
   workspaceCandidateGroupIds,
@@ -401,6 +402,7 @@ function TerminalPageComponent({
   const uiSession = splitVisible || workspaceLayout ? interactiveSession : (interactiveSession || activeSession || null);
   const restoredWorkspaceRef = useRef<{ workspaceId: string; sessionId: string | null } | null>(null);
   useLayoutEffect(() => {
+    if (workspaceTabHidden) return;
     const plan = TERMINAL_WORKSPACE_RESTORE_CHIPS.run(TERMINAL_WORKSPACE_RESTORE_TABLE, {
       workspaceId,
       workspaceEditing,
@@ -411,7 +413,7 @@ function TerminalPageComponent({
     });
         if ((plan.nextSnapshot)) restoredWorkspaceRef.current = plan.nextSnapshot;
         if ((plan.switchSessionId)) onSwitchSession(plan.switchSessionId);
-  }, [activePaneSessionId, activeSession?.id, interactiveSession, onSwitchSession, workspaceId, workspaceEditing]);
+  }, [activePaneSessionId, activeSession?.id, interactiveSession, onSwitchSession, workspaceId, workspaceEditing, workspaceTabHidden]);
 
   const copyRuntime = useTerminalPageCopyRuntime({
     uiSessionId: uiSession?.id || null,
@@ -661,11 +663,12 @@ return undefined;
 }, [onRequestScheduleList, terminalActionSessionId]);
 
   useEffect(() => {
+    if (workspaceTabHidden) return undefined;
     emitTerminalUiIntent({ kind: 'terminal-page-visibility', visible: true });
     return () => {
       emitTerminalUiIntent({ kind: 'terminal-page-visibility', visible: false });
     };
-  }, []);
+  }, [workspaceTabHidden]);
 
   const handleQuickBarToggleDebugOverlay = useCallback(() => {
     setDebugOverlayVisible((v) => !v);
@@ -710,20 +713,23 @@ return undefined;
 }, [onActiveBodySubscriptionSuppressedChange, workspaceLayout]);
 
   const handleRemoteWindowInputContextChange = useCallback((context: RemoteWindowInputContext | null) => {
+    if (workspaceTabHidden && context !== null) {
+      return;
+    }
     remoteWindowInputContextRef.current = context;
     remoteWindowInputDebugRef.current = {
       ...remoteWindowInputDebugRef.current,
       ...projectRemoteWindowInputDebugContext(context),
     };
     setRemoteWindowInputContext(context);
-  }, []);
+  }, [workspaceTabHidden]);
 
   useLayoutEffect(() => {
-if ((!workspaceId)) return undefined;
+if ((!workspaceId || workspaceTabHidden)) return undefined;
 handleRemoteWindowInputContextChange(null);
 handleRemoteWindowBodySubscriptionSuppressedChange(false);
 return undefined;
-}, [workspaceId, workspace.activePaneId, handleRemoteWindowInputContextChange, handleRemoteWindowBodySubscriptionSuppressedChange]);
+}, [workspaceId, workspaceTabHidden, workspace.activePaneId, handleRemoteWindowInputContextChange, handleRemoteWindowBodySubscriptionSuppressedChange]);
 
   const handleTerminalFocusOwnerActivate = useCallback(() => {
     remoteWindowInputContextRef.current = null;
@@ -749,8 +755,9 @@ return undefined;
     emitRemoteWindowInputEvents,
   };
   useEffect(() => {
+    if (workspaceTabHidden) return;
     resetKeyboardForSessionChange(terminalActionSessionId);
-  }, [resetKeyboardForSessionChange, terminalActionSessionId]);
+  }, [resetKeyboardForSessionChange, terminalActionSessionId, workspaceTabHidden]);
 
   const {
     connectionIssueVisible,
@@ -1073,6 +1080,7 @@ return undefined;
     onOpenFileHubForPane,
     workspace,
     workspaceId,
+    workspaceTabHidden,
     workspaceLayout,
     workspaceTabs,
     workspaceAutoRestore,

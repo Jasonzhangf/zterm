@@ -3,7 +3,9 @@ import { MEMBER_CHECKS, HOST_DISPLAY, PREPARATION } from './WorkspaceStreamPane.
 import { decideWorkspaceExact, decideWorkspaceStreamMember } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  buildMediaSourceKey,
   encoderBudgetConflictSignalChannel,
+  globalDecodedFrameSourceHub,
   globalRenderPortRegistry,
   isDesktopDisplayTarget,
   nativeImeInsetsChangeSignalChannel,
@@ -198,7 +200,7 @@ export function WorkspaceStreamPane(props: Props) {
     canonicalHostKey,
     kinds.length,
     ids.map((id, index) => [id, kinds[index]]).sort(),
-    content.virtualDisplaySizeMode ?? 'adaptive',
+    ids.length === 1 ? (content.virtualDisplaySizeMode ?? 'adaptive') : 'atlas',
   ]);
   const containerKind = ids.length > 1 ? 'split-panel' : 'tab-panel';
   useEffect(() => {
@@ -478,6 +480,29 @@ if ((!previews || !group)) return undefined;
       } };
 }
 }, [overlay.workspaceAtlasPreviews, group]);
+useEffect(() => {
+  if (!group) return undefined;
+  const hostKey = (host?.daemonHostId || content.connectionRef).trim();
+  if (!hostKey) return undefined;
+  const cleanups: Array<() => void> = [];
+  group.windows.forEach((win, i) => {
+    const saved = group.refs[i]?.trim();
+    const live = win.streamTargetId?.trim();
+    if (saved && live && saved !== live) {
+      cleanups.push(
+        globalDecodedFrameSourceHub.publishAlias(
+          buildMediaSourceKey(hostKey, saved),
+          buildMediaSourceKey(hostKey, live),
+        ),
+      );
+    }
+  });
+  return () => {
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+  };
+}, [content.connectionRef, group, host?.daemonHostId]);
 const intent = useMemo(() => launch && focused ? { ...launch, target: focused } : launch, [launch, focused]);
 const currentIntent = useRef(intent);
 useLayoutEffect(() => { currentIntent.current = intent; }, [intent]);
