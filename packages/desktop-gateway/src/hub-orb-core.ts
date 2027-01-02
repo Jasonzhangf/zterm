@@ -143,14 +143,17 @@ export function buildHubOrbHtml(
   fontFamily: string,
 ): string {
   const badgeHtml = badgeCount > 0
-    ? `<span style="position:absolute;top:0;right:0;min-width:16px;height:16px;border-radius:999px;background:#63c79b;color:#0d0f11;font:700 11px/16px ${fontFamily};text-align:center;padding:0 4px;">${badgeCount > 99 ? '99+' : badgeCount}</span>`
+    ? `<span id="badge">${badgeCount > 99 ? '99+' : badgeCount}</span>`
     : '';
   return `<!doctype html><html><head><meta charset="utf-8"><style>
+:root{color-scheme:light dark;--orb-bg:#1b1f24;--orb-bg-hover:#2c3034;--orb-border:#3b434c;--orb-border-hover:#eceef0;--orb-text:#eceef0;--orb-badge-bg:#63c79b;--orb-badge-text:#0d0f11;}
+@media (prefers-color-scheme: light){:root{--orb-bg:#ffffff;--orb-bg-hover:#e3e4e0;--orb-border:#c8c8c0;--orb-border-hover:#1a1c1e;--orb-text:#1a1c1e;--orb-badge-bg:#116337;--orb-badge-text:#ffffff;}}
 html,body{margin:0;padding:0;width:${HUB_ORB_SIZE_PX}px;height:${HUB_ORB_SIZE_PX}px;background:transparent!important;overflow:hidden;user-select:none;}
 *{box-sizing:border-box;}
-#orb{position:relative;width:${HUB_ORB_SIZE_PX}px;height:${HUB_ORB_SIZE_PX}px;border-radius:999px;background:#1b1f24;border:1px solid #3b434c;color:#eceef0;display:flex;align-items:center;justify-content:center;font:600 11px ${fontFamily};-webkit-app-region:drag;cursor:grab;}
-#orb.hover{background:#2c3034;border-color:#eceef0;}
+#orb{position:relative;width:${HUB_ORB_SIZE_PX}px;height:${HUB_ORB_SIZE_PX}px;border-radius:999px;background:var(--orb-bg);border:1px solid var(--orb-border);color:var(--orb-text);display:flex;align-items:center;justify-content:center;font:600 11px ${fontFamily};-webkit-app-region:drag;cursor:grab;}
+#orb.hover{background:var(--orb-bg-hover);border-color:var(--orb-border-hover);}
 #btn{border:0;background:transparent;color:inherit;font:inherit;width:36px;height:36px;border-radius:999px;padding:0;cursor:pointer;-webkit-app-region:no-drag;display:flex;align-items:center;justify-content:center;}
+#badge{position:absolute;top:0;right:0;min-width:16px;height:16px;border-radius:999px;background:var(--orb-badge-bg);color:var(--orb-badge-text);font:600 11px/16px ${fontFamily};text-align:center;padding:0 4px;}
 </style></head><body>
 <div id="orb"><button id="btn" type="button" title="ZTerm 中转站（点击打开 / 拖入文件发送）">中转</button>${badgeHtml}</div>
 <script>
@@ -231,7 +234,6 @@ export function createDesktopHubFloatingOrbController(
       alwaysOnTop: true,
       skipTaskbar: true,
       hasShadow: false,
-      backgroundColor: '#14171a',
       show: false,
       title: 'ZTerm 中转站',
       webPreferences: {

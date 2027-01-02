@@ -364,14 +364,18 @@ const headerBtnStyle = { padding: '6px 10px', borderRadius: 10, fontSize: 12 } a
 const panelBody = (
       <div
         style={{
-          background: 'var(--zterm-panel-bg, #0d1320)',
-          color: 'var(--zterm-panel-text, #f8fafc)',
+          boxSizing: 'border-box',
+          width: '100%',
+          maxWidth: '100%',
+          overflow: 'hidden',
+          background: 'var(--design-background, var(--zterm-panel-bg))',
+          color: 'var(--design-text, var(--zterm-panel-text))',
           ...(embedded
             ? { flex: 1, minHeight: 0, padding: 14 }
             : {
-                borderTopLeftRadius: 18,
-                borderTopRightRadius: 18,
-                borderTop: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.14))',
+                borderTopLeftRadius: 14,
+                borderTopRightRadius: 14,
+                borderTop: '1px solid var(--design-outline, var(--zterm-panel-border))',
                 padding: 16,
                 maxHeight: '86vh',
               }),
@@ -380,15 +384,15 @@ const panelBody = (
           gap: 12,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flexWrap: 'wrap' }}>
             <div style={{ fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap' }}>{onOpenFiles ? '中转站' : '剪贴板与快捷短语'}</div>
             {onOpenFiles && (
               <div
                 style={{
                   display: 'inline-flex',
-                  background: 'color-mix(in srgb, var(--zterm-panel-text, #f8fafc) 7%, transparent)',
-                  border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.12))',
+                  background: 'var(--design-surface, var(--zterm-panel-surface))',
+                  border: '1px solid var(--design-outline, var(--zterm-panel-border))',
                   borderRadius: 10,
                   padding: 2,
                   gap: 2,
@@ -410,8 +414,8 @@ const panelBody = (
                   style={{
                     padding: '4px 10px',
                     borderRadius: 8,
-                    background: 'var(--zterm-settings-accent-soft, rgba(59,130,246,0.22))',
-                    color: 'var(--zterm-settings-accent, #60a5fa)',
+                    background: 'var(--design-selected-strong, var(--zterm-panel-active))',
+                    color: 'var(--design-text, var(--zterm-panel-text))',
                     fontSize: 12,
                     fontWeight: 600,
                   }}
@@ -480,12 +484,12 @@ const panelBody = (
         )}
 
         {statusText && (
-          <div style={{ fontSize: 12, color: '#86efac', background: 'rgba(34,197,94,0.12)', padding: '6px 10px', borderRadius: 8 }}>
+          <div style={{ fontSize: 12, color: 'var(--design-success, var(--zterm-settings-success))', background: 'var(--zterm-settings-success-soft)', padding: '6px 10px', borderRadius: 8, wordBreak: 'break-word' }}>
             {statusText}
           </div>
         )}
         {errorText && (
-          <div style={{ fontSize: 12, color: '#fca5a5', background: 'rgba(239,68,68,0.12)', padding: '6px 10px', borderRadius: 8 }}>
+          <div style={{ fontSize: 12, color: 'var(--design-danger, var(--zterm-settings-danger))', background: 'var(--zterm-settings-danger-soft)', padding: '6px 10px', borderRadius: 8, wordBreak: 'break-word' }}>
             {errorText}
           </div>
         )}
@@ -688,8 +692,8 @@ const panelBody = (
                 style={{
                   padding: 10,
                   borderRadius: 10,
-                  background: 'rgba(59,130,246,0.14)',
-                  border: '1px solid rgba(59,130,246,0.35)',
+                  background: 'var(--design-surface-raised, var(--zterm-panel-surface))',
+                  border: '1px solid var(--design-outline-strong, var(--zterm-panel-border))',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',

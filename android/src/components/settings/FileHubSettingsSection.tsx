@@ -411,10 +411,10 @@ try {
       ) : null}
 
       {statusMessage ? (
-        <div style={{ fontSize: '12px', color: '#22c55e' }}>{statusMessage}</div>
+        <div style={{ fontSize: '12px', color: 'var(--zterm-settings-success)' }}>{statusMessage}</div>
       ) : null}
       {errorMessage ? (
-        <div style={{ fontSize: '12px', color: '#ef4444' }}>{errorMessage}</div>
+        <div style={{ fontSize: '12px', color: 'var(--zterm-settings-danger)' }}>{errorMessage}</div>
       ) : null}
         </>
       ) : null}

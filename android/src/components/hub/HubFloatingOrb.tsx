@@ -168,12 +168,12 @@ return undefined;
         alignItems: 'center',
         justifyContent: 'center',
         border: dragHover
-          ? '1px solid #eceef0'
-          : '1px solid #3b434c',
+          ? '1px solid var(--design-outline-strong, var(--zterm-panel-border))'
+          : '1px solid var(--design-outline-strong, var(--zterm-panel-border))',
         background: dragHover
-          ? '#2c3034'
-          : '#1b1f24',
-        color: '#eceef0',
+          ? 'var(--design-selected-strong, var(--zterm-panel-active))'
+          : 'var(--design-surface-raised, var(--zterm-panel-surface))',
+        color: 'var(--design-text, var(--zterm-panel-text))',
         transition: 'background 140ms cubic-bezier(0.2, 0, 0, 1)',
         touchAction: 'none',
         cursor: 'grab',
@@ -193,8 +193,8 @@ return undefined;
             minWidth: 16,
             height: 16,
             borderRadius: 999,
-            background: '#63c79b',
-            color: '#0d0f11',
+            background: 'var(--design-success, var(--zterm-settings-success))',
+            color: 'var(--design-on-primary, var(--zterm-settings-accent-text))',
             fontSize: 11,
             fontWeight: 600,
             lineHeight: '16px',

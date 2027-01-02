@@ -1320,13 +1320,23 @@ export function FileHubDrawer({
 
   if (!open) return null;
   const headerBtnStyle = {
-    minHeight: '34px',
-    padding: '0 10px',
-    borderRadius: '10px',
-    fontSize: '13px',
+    minHeight: '32px',
+    padding: '0 8px',
+    borderRadius: '8px',
+    fontSize: '12px',
     fontWeight: 600,
     whiteSpace: 'nowrap' as const,
     flexShrink: 0,
+  };
+  const selectedChipStyle = {
+    backgroundColor: 'var(--design-selected-strong, var(--zterm-panel-active))',
+    color: 'var(--design-text, var(--zterm-panel-text))',
+    border: '1px solid var(--design-outline-strong, var(--zterm-panel-border))',
+  };
+  const neutralActionBtnStyle = {
+    backgroundColor: 'var(--design-selected-strong, var(--zterm-panel-active))',
+    color: 'var(--design-text, var(--zterm-panel-text))',
+    border: '1px solid var(--design-outline-strong, var(--zterm-panel-border))',
   };
   return (
     <div
@@ -1345,35 +1355,41 @@ export function FileHubDrawer({
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'flex-end',
+        boxSizing: 'border-box',
+        overflow: 'hidden',
       }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          background: 'var(--zterm-panel-bg, #121620)',
-          color: 'var(--zterm-panel-text, #f8fafc)',
-          borderTopLeftRadius: 18,
-          borderTopRightRadius: 18,
-          borderTop: '1px solid var(--zterm-panel-border, rgba(255, 255, 255, 0.12))',
-          padding: 16,
+          boxSizing: 'border-box',
+          width: '100%',
+          maxWidth: '100%',
+          overflow: 'hidden',
+          background: 'var(--design-background, var(--zterm-panel-bg))',
+          color: 'var(--design-text, var(--zterm-panel-text))',
+          borderTopLeftRadius: 14,
+          borderTopRightRadius: 14,
+          borderTop: '1px solid var(--design-outline, var(--zterm-panel-border))',
+          padding: 14,
           maxHeight: '84vh',
           display: 'flex',
           flexDirection: 'column',
-          gap: 12,
+          gap: 10,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <div style={{ minWidth: 0, flex: 1 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, minWidth: 0 }}>
+          <div style={{ minWidth: 0, flex: '1 1 140px' }}>
             <div style={{ fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               文件中转站
             </div>
-            <div style={{ fontSize: 11, opacity: 0.68, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <div style={{ fontSize: 11, color: 'var(--design-text-muted, var(--zterm-panel-muted))', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {activeHost
                 ? `${activeStorageOption?.displayName || activeHost.name} · ${resolveFileHubShareDir(activeHubRoot, activeShareDirName)}`
                 : '未配置存储设备'}
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', flexShrink: 0, maxWidth: '100%' }}>
             {onOpenClipboard ? (
               <AmbientButton
                 type="button"
@@ -1429,12 +1445,13 @@ export function FileHubDrawer({
               fontSize: 12,
               padding: '6px 10px',
               borderRadius: 6,
-              border: '1px solid var(--zterm-panel-border, rgba(255, 255, 255, 0.14))',
-              background: 'var(--zterm-panel-surface, rgba(255, 255, 255, 0.05))',
-              color: 'var(--zterm-panel-text, #f8fafc)',
+              border: '1px solid var(--design-outline, var(--zterm-panel-border))',
+              background: 'var(--design-surface, var(--zterm-panel-surface))',
+              color: 'var(--design-text, var(--zterm-panel-text))',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
+              minWidth: 0,
             }}
           >
             {`当前窗口：${activeTarget.label}`}
@@ -1459,12 +1476,12 @@ export function FileHubDrawer({
             <span>尚未配置中转站存储设备</span>
             <AmbientButton
               type="button"
-              variant="compact-accent"
+              variant="option"
               onClick={() => {
                 onClose();
                 onOpenSettings?.();
               }}
-              style={{ minHeight: 36, width: 'auto', padding: '0 14px', borderRadius: 10, fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
+              style={{ ...neutralActionBtnStyle, minHeight: 34, width: 'auto', padding: '0 14px', borderRadius: 8, fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
             >
               去设置
             </AmbientButton>
@@ -1495,11 +1512,11 @@ export function FileHubDrawer({
 
         <AmbientButton
           type="button"
-          variant="accent"
+          variant="option"
           data-testid="android-file-hub-send-btn"
           onClick={() => void handlePickFiles()}
           disabled={uploading || !activeHost}
-          style={{ width: '100%', minHeight: 46, borderRadius: 8, fontSize: 15, fontWeight: 600 }}
+          style={{ ...neutralActionBtnStyle, width: '100%', boxSizing: 'border-box', minHeight: 42, borderRadius: 8, fontSize: 14, fontWeight: 600 }}
         >
           {uploading ? '发送中...' : '发文件到中转站'}
         </AmbientButton>
@@ -1516,37 +1533,39 @@ export function FileHubDrawer({
         ) : null}
 
         {statusText ? (
-          <div data-testid="android-file-hub-status" style={{ fontSize: 12, color: 'var(--zterm-settings-success, #16a34a)', background: 'var(--zterm-settings-success-soft, rgba(34,197,94,0.12))', padding: '6px 10px', borderRadius: 8 }}>
+          <div data-testid="android-file-hub-status" style={{ fontSize: 12, color: 'var(--design-success, var(--zterm-settings-success))', background: 'var(--zterm-settings-success-soft)', padding: '6px 10px', borderRadius: 8, wordBreak: 'break-word' }}>
             {statusText}
           </div>
         ) : null}
         {errorText ? (
-          <div data-testid="android-file-hub-error" style={{ fontSize: 12, color: 'var(--zterm-settings-danger, #dc2626)', background: 'var(--zterm-settings-danger-soft, rgba(239,68,68,0.12))', padding: '6px 10px', borderRadius: 8 }}>
+          <div data-testid="android-file-hub-error" style={{ fontSize: 12, color: 'var(--design-danger, var(--zterm-settings-danger))', background: 'var(--zterm-settings-danger-soft)', padding: '6px 10px', borderRadius: 8, wordBreak: 'break-word' }}>
             {errorText}
           </div>
         ) : null}
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '0 2px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12, opacity: 0.78 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '0 2px', minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
+            <span style={{ fontSize: 12, color: 'var(--design-text-muted, var(--zterm-panel-muted))' }}>
               {showAllItems ? `中转站文件 (${visibleItems.length})` : `给本机的文件 (${visibleItems.length}/${items.length})`}
             </span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', maxWidth: '100%' }}>
               <AmbientButton
                 type="button"
-                variant={sortField === 'time' ? 'compact-accent' : 'option'}
+                variant="option"
+                selected={sortField === 'time'}
                 data-testid="android-file-hub-sort-time"
                 onClick={() => handleSortFieldClick('time')}
-                style={{ minHeight: 32, width: 'auto', padding: '0 12px', borderRadius: 999, fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
+                style={{ ...(sortField === 'time' ? selectedChipStyle : null), minHeight: 32, width: 'auto', padding: '0 10px', borderRadius: 999, fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
               >
                 按时间
               </AmbientButton>
               <AmbientButton
                 type="button"
-                variant={sortField === 'name' ? 'compact-accent' : 'option'}
+                variant="option"
+                selected={sortField === 'name'}
                 data-testid="android-file-hub-sort-name"
                 onClick={() => handleSortFieldClick('name')}
-                style={{ minHeight: 32, width: 'auto', padding: '0 12px', borderRadius: 999, fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
+                style={{ ...(sortField === 'name' ? selectedChipStyle : null), minHeight: 32, width: 'auto', padding: '0 10px', borderRadius: 999, fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
               >
                 按名称
               </AmbientButton>
@@ -1555,22 +1574,24 @@ export function FileHubDrawer({
                 variant="option"
                 data-testid="android-file-hub-sort-dir"
                 onClick={() => setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
-                style={{ minHeight: 32, width: 'auto', padding: '0 12px', borderRadius: 999, fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
+                style={{ minHeight: 32, width: 'auto', padding: '0 10px', borderRadius: 999, fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
               >
                 {sortDirection === 'desc' ? '↓ 倒序' : '↑ 正序'}
               </AmbientButton>
               <AmbientButton
                 type="button"
-                variant={showAllItems ? 'option' : 'compact-accent'}
+                variant="option"
+                selected={!showAllItems}
                 data-testid="android-file-hub-audience-toggle"
                 onClick={() => setShowAllItems((prev) => !prev)}
-                style={{ minHeight: 32, width: 'auto', padding: '0 12px', borderRadius: 999, fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
+                style={{ ...(!showAllItems ? selectedChipStyle : null), minHeight: 32, width: 'auto', padding: '0 10px', borderRadius: 999, fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
               >
                 {showAllItems ? '只看本机' : '全部'}
               </AmbientButton>
               <AmbientButton
                 type="button"
-                variant={editMode ? 'accent' : 'option'}
+                variant="option"
+                selected={editMode}
                 data-testid="android-file-hub-edit-btn"
                 onClick={() => {
                   setEditMode((prev) => {
@@ -1578,7 +1599,7 @@ export function FileHubDrawer({
                     return !prev;
                   });
                 }}
-                style={{ minHeight: 26, padding: '0 9px', borderRadius: 999, fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}
+                style={{ ...(editMode ? selectedChipStyle : null), minHeight: 30, padding: '0 10px', borderRadius: 999, fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
               >
                 {editMode ? '完成' : '编辑'}
               </AmbientButton>
@@ -1616,19 +1637,20 @@ export function FileHubDrawer({
               </AmbientButton>
               <AmbientButton
                 type="button"
-                variant="accent"
+                variant="option"
                 data-testid="android-file-hub-delete-selected"
                 disabled={selectedVisibleItems.length === 0 || busyId !== null}
                 onClick={() => void handleRemoveItems(selectedVisibleItems)}
                 style={{
-                  minHeight: 28,
+                  minHeight: 30,
                   padding: '0 12px',
                   borderRadius: 8,
                   fontSize: 12,
                   whiteSpace: 'nowrap',
                   flexShrink: 0,
-                  background: selectedVisibleItems.length > 0 ? '#dc2626' : undefined,
-                  borderColor: selectedVisibleItems.length > 0 ? '#ef4444' : undefined,
+                  backgroundColor: selectedVisibleItems.length > 0 ? 'var(--design-danger, var(--zterm-settings-danger))' : 'var(--design-surface, var(--zterm-panel-surface))',
+                  borderColor: selectedVisibleItems.length > 0 ? 'var(--design-danger, var(--zterm-settings-danger))' : 'var(--design-outline, var(--zterm-panel-border))',
+                  color: selectedVisibleItems.length > 0 ? 'var(--design-on-primary, var(--zterm-settings-accent-text))' : 'var(--design-text-muted, var(--zterm-panel-muted))',
                 }}
               >
                 {busyId === '__batch__' ? '删除中...' : `删除所选 (${selectedVisibleItems.length})`}
@@ -1637,7 +1659,7 @@ export function FileHubDrawer({
           ) : null}
         </div>
 
-        <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 8, minHeight: 120 }}>
+        <div style={{ overflowY: 'auto', overflowX: 'hidden', flex: 1, display: 'flex', flexDirection: 'column', gap: 8, minHeight: 120, minWidth: 0 }}>
           {visibleItems.length === 0 ? (
             <div style={{ fontSize: 13, opacity: 0.6, textAlign: 'center', padding: 20 }}>
               {loading ? '正在读取中转站...' : '暂无文件'}
@@ -1667,9 +1689,11 @@ export function FileHubDrawer({
                     gap: 6,
                     padding: '10px 12px',
                     borderRadius: 8,
-                    background: selected ? 'rgba(239,68,68,0.12)' : 'var(--zterm-panel-surface, rgba(255,255,255,0.05))',
-                    border: selected ? '1px solid rgba(239,68,68,0.5)' : '1px solid var(--zterm-panel-border, rgba(255,255,255,0.1))',
+                    background: selected ? 'var(--zterm-settings-danger-soft)' : 'var(--design-surface-raised, var(--zterm-panel-surface))',
+                    border: selected ? '1px solid var(--design-danger, var(--zterm-settings-danger))' : '1px solid var(--design-outline, var(--zterm-panel-border))',
                     cursor: busyId === item.itemId ? 'wait' : 'pointer',
+                    minWidth: 0,
+                    boxSizing: 'border-box',
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
@@ -1702,9 +1726,9 @@ export function FileHubDrawer({
                         fontSize: 11,
                         padding: '4px 8px',
                         borderRadius: 6,
-                        background: 'rgba(15, 23, 42, 0.55)',
-                        border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.12))',
-                        color: 'var(--zterm-panel-text, #e2e8f0)',
+                        background: 'var(--design-surface, var(--zterm-panel-bg))',
+                        border: '1px solid var(--design-outline, var(--zterm-panel-border))',
+                        color: 'var(--design-text, var(--zterm-panel-text))',
                         wordBreak: 'break-all',
                         userSelect: 'text',
                       }}
@@ -1724,14 +1748,14 @@ export function FileHubDrawer({
                           {isMobileLocalClient ? (
                             <AmbientButton
                               type="button"
-                              variant="accent"
+                              variant="option"
                               data-testid={`file-hub-pull-local-${item.itemId}`}
                               disabled={busyId === item.itemId}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 void handlePullAndInvoke(item, 'open');
                               }}
-                              style={{ padding: '5px 10px', borderRadius: 6, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
+                              style={{ ...neutralActionBtnStyle, padding: '5px 10px', borderRadius: 6, fontSize: 12, minHeight: 30, whiteSpace: 'nowrap' }}
                             >
                               拉到本地
                             </AmbientButton>
