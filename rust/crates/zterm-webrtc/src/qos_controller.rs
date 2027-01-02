@@ -245,21 +245,19 @@ mod qos_tests {
         let t0 = Instant::now();
         let cut = qos.on_rtcp_sample(25, 5, 4_000_000, 30, t0);
         assert_eq!(cut, Some((2_600_000, 24, "severe-loss-cut")));
-        // On WAN, brief 13s clean window MUST NOT ramp back up (requires >=15s continuous 0% loss).
-        assert_eq!(qos.on_rtcp_sample(0, 5, 4_000_000, 30, t0 + Duration::from_secs(5)), None);
-        assert_eq!(qos.on_rtcp_sample(0, 5, 4_000_000, 30, t0 + Duration::from_secs(9)), None);
-        assert_eq!(qos.on_rtcp_sample(0, 5, 4_000_000, 30, t0 + Duration::from_secs(13)), None);
-        // After 4+ clean ticks AND >=15s continuous 0% loss, gentle recovery unlocks (after ceiling hold).
-        let mut now = t0 + Duration::from_secs(17);
+        // On WAN (2026-12-23.3), brief 3s clean window MUST NOT ramp back up (requires >=5s continuous 0% loss and 2 clean ticks).
+        assert_eq!(qos.on_rtcp_sample(0, 5, 4_000_000, 30, t0 + Duration::from_secs(3)), None);
+        // After 2+ clean ticks AND >=5s continuous 0% loss, recovery unlocks promptly (while learned ceiling stays held for 18s).
+        let mut now = t0 + Duration::from_secs(6);
         let mut ramped = None;
-        for _ in 0..30 {
+        for _ in 0..10 {
             if let Some(ev) = qos.on_rtcp_sample(0, 5, 4_000_000, 30, now) {
                 ramped = Some(ev);
                 break;
             }
             now += Duration::from_secs(5);
         }
-        // While learned ceiling stays locked for 45s, first clean ramp after 15s steps FPS 24->30 without pushing bitrate above post-cut ceiling.
+        // While learned ceiling stays locked for 18s, first clean ramp after 5s steps FPS 24->30 without pushing bitrate above post-cut ceiling.
         assert!(matches!(ramped, Some((bps, fps, "clean-link-ramp")) if bps == 2_600_000 && fps == 30));
     }
 
@@ -426,8 +424,8 @@ mod qos_tests {
         }
         let discovered = qos.current_bitrate_bps();
         assert!(
-            discovered >= 6_000_000,
-            "expected WAN discovery slow-start to climb rapidly in 15s, got {discovered}"
+            discovered > 2_500_000 && discovered <= 6_000_000,
+            "expected smooth WAN discovery climb in 15s (not aggressive spike), got {discovered}"
         );
         // First 1% loss triggers early brake and latches learned ceiling immediately.
         let _ = qos.on_rtcp_sample(3, 12, 25_000_000, 60, now);
@@ -1099,14 +1097,11 @@ mod qos_tests {
         assert_eq!(qos.current_sampling_scale_pct(), 100);
         assert_eq!(qos.reg.current_fps, 20);
 
-        // Wait for minute-scale clean stability (WAN requires >=6 ticks and >=30s continuous 0% loss, plus 90s ceiling hold).
-        assert_eq!(qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(4)), None);
-        assert_eq!(qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(8)), None);
-        assert_eq!(qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(12)), None);
-        assert_eq!(qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(16)), None);
+        // Wait for clean stability (WAN 2026-12-23.3 requires >=2 ticks and >=5s continuous 0% loss, plus 18s ceiling hold).
+        assert_eq!(qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(3)), None);
         let mut ramp = None;
-        for step in 1..=25_u64 {
-            if let Some(ev) = qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(16 + step * 5)) {
+        for step in 1..=10_u64 {
+            if let Some(ev) = qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(3 + step * 5)) {
                 ramp = Some(ev);
                 break;
             }
@@ -1341,38 +1336,38 @@ mod qos_tests {
         // Severe cut starts the post-cut clock.
         assert!(qos.on_rtcp_sample(150, 10, 10_000_000, 60, t0).is_some());
         let cut_bps = qos.current_bitrate_bps();
-        // Brief 12s clean window (4 clean samples) MUST NOT ramp on Relay (requires 45s continuous 0% loss).
-        for step in 1..=4 {
+        // Brief 9s clean window (3 clean samples) MUST NOT ramp on Relay (2026-12-23.3 requires 15s / 4 clean ticks).
+        for step in 1..=3 {
             assert_eq!(
                 qos.on_rtcp_sample(0, 5, 10_000_000, 60, t0 + Duration::from_secs(step * 3)),
                 None
             );
         }
-        // Advance to 40s continuous clean — still below 45s post_cut_clean_secs.
+        // Advance to 13s continuous clean — still below 15s post_cut_clean_secs.
         assert_eq!(
-            qos.on_rtcp_sample(0, 5, 10_000_000, 60, t0 + Duration::from_secs(40)),
+            qos.on_rtcp_sample(0, 5, 10_000_000, 60, t0 + Duration::from_secs(13)),
             None
         );
-        // Inject 1% loss at 42s -> resets clean_zero_loss_since to None.
+        // Inject 1% loss at 14s -> resets clean_zero_loss_since to None.
         assert_eq!(
-            qos.on_rtcp_sample(3, 5, 10_000_000, 60, t0 + Duration::from_secs(42)),
+            qos.on_rtcp_sample(3, 5, 10_000_000, 60, t0 + Duration::from_secs(14)),
             None
         );
-        // Even at 50s (only 8s since 1% loss), Relay MUST NOT ramp.
+        // Even at 22s (only 8s since 1% loss), Relay MUST NOT ramp.
         assert_eq!(
-            qos.on_rtcp_sample(0, 5, 10_000_000, 60, t0 + Duration::from_secs(50)),
+            qos.on_rtcp_sample(0, 5, 10_000_000, 60, t0 + Duration::from_secs(22)),
             None
         );
         assert_eq!(qos.current_bitrate_bps(), cut_bps);
-        // Feed 8+ clean samples spanning >= 45s continuous clean since 50s -> gentle +5% micro-step.
+        // Feed 4+ clean samples spanning >= 15s continuous clean since 22s -> gentle +5% micro-step.
         let mut ramped = None;
         for step in 1..=10 {
-            if let Some(ev) = qos.on_rtcp_sample(0, 5, 10_000_000, 60, t0 + Duration::from_secs(50 + step * 5)) {
+            if let Some(ev) = qos.on_rtcp_sample(0, 5, 10_000_000, 60, t0 + Duration::from_secs(22 + step * 5)) {
                 ramped = Some(ev);
                 break;
             }
         }
-        assert!(ramped.is_some(), "Relay should ramp gently after 45s continuous 0% loss");
+        assert!(ramped.is_some(), "Relay should ramp gently after 15s continuous 0% loss");
         // Verify gentle ceiling lock: still <= post-cut ceiling until 120s continuous 0% loss.
         let (new_bps, new_fps, _) = ramped.unwrap();
         // Either bitrate OR fps stepped (never both in the same non-LAN tick).
@@ -1391,17 +1386,17 @@ mod qos_tests {
         let cut = qos.on_rtcp_sample(140, 10, 20_000_000, 60, t0).expect("cut");
         let cap0 = qos.reg.learned_ceiling().expect("locked ceiling");
         assert!(cap0 <= cut.0);
-        // Start clean window at t0+1s. At t0+40s (39s clean < 45s WanDirect hold), ceiling must NOT relax.
+        // Start clean window at t0+1s. At t0+15s (14s clean < 18s WanDirect hold), ceiling must NOT relax.
         assert_eq!(qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(1)), None);
-        assert_eq!(qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(40)), None);
+        assert_eq!(qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(15)), None);
         assert_eq!(qos.reg.learned_ceiling(), Some(cap0));
-        // At t0+47s (46s continuous 0% loss >= 45s), ceiling relaxes gently by WanDirect policy (+12% + 250kbps).
-        let _ = qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(47));
+        // At t0+20s (19s continuous 0% loss >= 18s), ceiling relaxes by WanDirect policy (+15% + 400kbps).
+        let _ = qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(20));
         let cap1 = qos.reg.learned_ceiling().expect("still capped");
-        let expected = ((cap0 as u64 * 112) / 100 + 250_000) as u32;
+        let expected = ((cap0 as u64 * 115) / 100 + 400_000) as u32;
         assert_eq!(cap1, expected);
-        // Next relaxation requires another FULL 45s (t0+80s = 33s < 45s -> stays cap1).
-        let _ = qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(80));
+        // Next relaxation requires another FULL 18s (t0+34s = 14s < 18s -> stays cap1).
+        let _ = qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(34));
         assert_eq!(qos.reg.learned_ceiling(), Some(cap1));
     }
 

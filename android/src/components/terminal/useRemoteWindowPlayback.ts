@@ -503,7 +503,7 @@ if ((!overviewVideo || !overviewMediaStream)) return undefined;
     onProjectionError,
   ]);
 
-  const rearmBoundPlayback = useCallback(() => {
+  const rearmBoundPlayback = useCallback((forceReattach = false) => {
 const binding = playbackBindingRef.current;
 if ((!binding)) {
   publishDebugSnapshot('rearm-missing-binding');
@@ -514,6 +514,9 @@ if ((!binding)) {
   cancelOverviewFrameCallback();
   const epoch = ++playbackEpochRef.current;
   playbackBindingRef.current = { ...binding, epoch };
+  if ((forceReattach && videoElementRef.current && videoElementRef.current.srcObject === binding.stream)) {
+    videoElementRef.current.srcObject = null;
+  }
   requestPlayback(binding.stream, epoch, binding.track);
   requestOverviewPlayback();
 }
@@ -523,6 +526,7 @@ if ((!binding)) {
     publishDebugSnapshot,
     requestOverviewPlayback,
     requestPlayback,
+    videoElementRef,
   ]);
 
   const restoreRetainedPlayback = useCallback((visible: boolean) => {
@@ -626,6 +630,7 @@ if ((!video)) return undefined;
     };
     const onVisibilityChange = () => (document.visibilityState === 'hidden') ? (() => {
             wasVisible = false;
+            lastRearmAtRef.current = 0;
             if ((resumeRearmTimerRef.current !== null)) { window.clearTimeout(resumeRearmTimerRef.current); }
             resumeRearmTimerRef.current = null;
             if ((immediateHealthTimerRef.current !== null)) { window.clearTimeout(immediateHealthTimerRef.current); }
@@ -881,7 +886,7 @@ if ((!waitingOrStreaming || !receiverMediaStream)) return undefined;
           health.fault = action;
                     if ((plan.probe !== null && health.stalled >= plan.probe)) {
                     if ((!health.keyframeRequested && sample?.requestKeyframe)) health.keyframeRequested = sample.requestKeyframe() !== false;
-          if ((plan.rearm && health.stalled === plan.probe)) { rearmBoundPlayback(); }
+          if ((plan.rearm && health.stalled === plan.probe)) { rearmBoundPlayback(true); }
           }
                     if ((plan.restart !== null && health.stalled >= plan.restart)) {
           resumeHealth.current = null;

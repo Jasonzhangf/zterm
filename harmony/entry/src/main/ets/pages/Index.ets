@@ -1088,6 +1088,7 @@ struct Index {
   }
 
   onPageHide(): void {
+    this.lastResumeNotifiedAt = 0;
     if (this.foregroundOtaTimerId !== -1) {
       clearTimeout(this.foregroundOtaTimerId);
       this.foregroundOtaTimerId = -1;

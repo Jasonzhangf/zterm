@@ -188,6 +188,25 @@ function readLegacyFallbackView(
   };
 }
 
+const foregroundResumeListeners = new Set<() => void>();
+
+export function notifyDecodedSurfaceForegroundResume(): void {
+  for (const listener of foregroundResumeListeners) {
+    try {
+      listener();
+    } catch {
+      // Keep notifying other surface consumers if one fails.
+    }
+  }
+}
+
+export function subscribeDecodedSurfaceForegroundResume(listener: () => void): () => void {
+  foregroundResumeListeners.add(listener);
+  return () => {
+    foregroundResumeListeners.delete(listener);
+  };
+}
+
 export function createDecodedCanvasConsumer(
   options: DecodedCanvasConsumerOptions,
 ): DecodedCanvasConsumerHandle {
@@ -210,6 +229,7 @@ export function createDecodedCanvasConsumer(
 
   const lease = hub.acquireLease(keyOrAlias, consumerKind);
   let disposed = false;
+  let nativeResumeUnblocked = false;
   let lastAvailable: boolean | null = null;
   let lastAspect: number | null = null;
   let lastPainted: LastPaintedSignature | null = null;
@@ -290,7 +310,7 @@ export function createDecodedCanvasConsumer(
     if (disposed) {
       return false;
     }
-    if (pauseWhenDocumentHidden && typeof document !== 'undefined' && document.hidden === true) {
+    if (pauseWhenDocumentHidden && !nativeResumeUnblocked && typeof document !== 'undefined' && document.hidden === true) {
       return false;
     }
     if (!view) {
@@ -349,15 +369,30 @@ export function createDecodedCanvasConsumer(
   const paintOnce = (): boolean => paintFromView(hub.readFrameView(keyOrAlias));
 
   const handleVisibilityChange = () => {
-    if (disposed || typeof document === 'undefined' || document.hidden) {
+    if (disposed || typeof document === 'undefined') {
       return;
     }
+    if (document.hidden) {
+      nativeResumeUnblocked = false;
+      return;
+    }
+    nativeResumeUnblocked = false;
     lastPainted = null;
     paintOnce();
   };
   if (pauseWhenDocumentHidden && typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('visibilitychange', handleVisibilityChange);
   }
+  const unsubscribeNativeResume = pauseWhenDocumentHidden
+    ? subscribeDecodedSurfaceForegroundResume(() => {
+        if (disposed) {
+          return;
+        }
+        nativeResumeUnblocked = true;
+        lastPainted = null;
+        paintOnce();
+      })
+    : () => undefined;
 
   const startRafLoop = () => {
     if (
@@ -398,6 +433,7 @@ export function createDecodedCanvasConsumer(
       if (pauseWhenDocumentHidden && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }
+      unsubscribeNativeResume();
       unsubscribe();
       disposeGpuRenderer();
       lease.release();

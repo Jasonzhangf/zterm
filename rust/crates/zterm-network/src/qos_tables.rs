@@ -859,6 +859,38 @@ pub fn resolve_steady_gop_rate_policy(
     )
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SevereLossRecoveryIdrAction {
+    None,
+    ForceNormalKeyframe,
+    ForceCompactRecoveryKeyframe { cap_bps: u32 },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SevereLossRecoveryIdrRule {
+    pub path_class: Option<NetworkPathClass>,
+    pub severe_loss: bool,
+    pub action: SevereLossRecoveryIdrAction,
+}
+
+pub fn resolve_severe_loss_recovery_idr_action(
+    path_class: NetworkPathClass,
+    loss_pct: u8,
+) -> SevereLossRecoveryIdrAction {
+    let severe_loss = cmp::ge(loss_pct, 15);
+    lut::pla_unique(
+        SEVERE_LOSS_RECOVERY_IDR_RULES,
+        |row| {
+            logic::and(
+                row.path_class.is_none_or(|v| cmp::eq(v, path_class)),
+                cmp::eq(row.severe_loss, severe_loss),
+            )
+        },
+        |row| Ok(row.action),
+    )
+    .expect("complete disjoint SEVERE_LOSS_RECOVERY_IDR_RULES")
+}
+
 #[cfg(test)]
 mod steady_gop_rate_tests {
     use super::*;
@@ -929,13 +961,67 @@ mod steady_gop_rate_tests {
     fn wan_discovery_phase_override_applies_only_to_wandirect_discovery() {
         let wan_disc = resolve_qos_ramp_phase_override(NetworkPathClass::WanDirect, true)
             .expect("wan discovery override");
-        assert_eq!(wan_disc.ramp_interval_secs, 3);
-        assert_eq!(wan_disc.ramp_clean_interval, 2);
-        assert_eq!(wan_disc.ramp_num, 145);
-        assert_eq!(wan_disc.ramp_add_bps, 1_000_000);
+        assert_eq!(wan_disc.ramp_interval_secs, 6);
+        assert_eq!(wan_disc.ramp_clean_interval, 3);
+        assert_eq!(wan_disc.ramp_num, 115);
+        assert_eq!(wan_disc.ramp_add_bps, 400_000);
 
         assert!(resolve_qos_ramp_phase_override(NetworkPathClass::WanDirect, false).is_none());
         assert!(resolve_qos_ramp_phase_override(NetworkPathClass::LanDirect, true).is_none());
         assert!(resolve_qos_ramp_phase_override(NetworkPathClass::Relay, true).is_none());
+    }
+
+    #[test]
+    fn wan_probe_keeps_high_ceiling_with_smooth_ramp_and_fast_post_cut_recovery() {
+        let wan_probe = resolve_qos_adaptive_ceiling_probe_policy(NetworkPathClass::WanDirect, false, false);
+        assert_eq!(wan_probe.max_probe_bps, 25_000_000);
+        assert_eq!(wan_probe.max_probe_fps, 60);
+        assert_eq!(wan_probe.clean_ticks_required, 8);
+        assert_eq!(wan_probe.step_num, 108);
+        assert_eq!(wan_probe.step_add_bps, 350_000);
+
+        let wan_pref = resolve_qos_route_preference_policy(NetworkPathClass::WanDirect, VideoQualityPreference::Balanced);
+        assert_eq!(wan_pref.learned_ceiling_hold_secs, 18);
+        assert_eq!(wan_pref.learned_ceiling_relax_num, 115);
+        assert_eq!(wan_pref.learned_ceiling_relax_add_bps, 400_000);
+        assert_eq!(wan_pref.post_cut_clean_secs, 5);
+        assert_eq!(wan_pref.post_cut_clean_required, 2);
+        assert_eq!(wan_pref.ramp_interval_secs, 5);
+        assert_eq!(wan_pref.ramp_clean_interval, 2);
+
+        let relay_pref = resolve_qos_route_preference_policy(NetworkPathClass::Relay, VideoQualityPreference::Balanced);
+        assert_eq!(relay_pref.learned_ceiling_hold_secs, 45);
+        assert_eq!(relay_pref.post_cut_clean_secs, 15);
+        assert_eq!(relay_pref.post_cut_clean_required, 4);
+        assert_eq!(relay_pref.ramp_interval_secs, 12);
+        assert_eq!(relay_pref.ramp_clean_interval, 3);
+    }
+
+    #[test]
+    fn severe_loss_recovery_idr_table_covers_all_paths() {
+        assert_eq!(
+            resolve_severe_loss_recovery_idr_action(NetworkPathClass::LanDirect, 14),
+            SevereLossRecoveryIdrAction::None
+        );
+        assert_eq!(
+            resolve_severe_loss_recovery_idr_action(NetworkPathClass::WanDirect, 14),
+            SevereLossRecoveryIdrAction::None
+        );
+        assert_eq!(
+            resolve_severe_loss_recovery_idr_action(NetworkPathClass::Relay, 0),
+            SevereLossRecoveryIdrAction::None
+        );
+        assert_eq!(
+            resolve_severe_loss_recovery_idr_action(NetworkPathClass::LanDirect, 15),
+            SevereLossRecoveryIdrAction::ForceNormalKeyframe
+        );
+        assert_eq!(
+            resolve_severe_loss_recovery_idr_action(NetworkPathClass::WanDirect, 15),
+            SevereLossRecoveryIdrAction::ForceCompactRecoveryKeyframe { cap_bps: 3_500_000 }
+        );
+        assert_eq!(
+            resolve_severe_loss_recovery_idr_action(NetworkPathClass::Relay, 90),
+            SevereLossRecoveryIdrAction::ForceCompactRecoveryKeyframe { cap_bps: 2_500_000 }
+        );
     }
 }

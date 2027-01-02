@@ -1,6 +1,6 @@
 import { isRemoteWindowVideoStatsSampleAlive, probeRemoteWindowStatsSampleWithTimeout, projectRemoteWindowLockedSlice, resolveRemoteWindowPersistentBottomDockReservePx } from './remote-window-overlay-projection';
 import { REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS, REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE } from './remote-window-overlay-projection-policy';
-import { haveGroupMembersChanged, isAtlasSlotQuarterScaled, isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type AtlasPolicyOverride, type RemoteWindowActiveEncoderGroup, type RemoteWindowActiveEncoderGroupMember, type RemoteWindowQualityPreset, type RemoteWindowTapAnchor } from '@zterm/shared';
+import { ATLAS_FRAME_COMMIT_GATE_SAFETY_TIMEOUT_MS, haveGroupMembersChanged, isAtlasSlotQuarterScaled, isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type AtlasPolicyOverride, type RemoteWindowActiveEncoderGroup, type RemoteWindowActiveEncoderGroupMember, type RemoteWindowQualityPreset, type RemoteWindowTapAnchor } from '@zterm/shared';
 import { useRemoteWindowHostAudio } from './useRemoteWindowHostAudio'; import { useAndroidHostOverlayControls } from './AndroidHostQuickBar';
 import { useRemoteWindowGamepad } from './useRemoteWindowGamepad';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -253,6 +253,7 @@ return initialRemoteWindowOverlayState;
   const [focusedWindowId, setFocusedWindowId] = useState<string | null>(null);
   const [canvasLayout, setCanvasLayout] = useState<RemoteWindowCanvasLayoutV1 | null>(null);
   const [atlasTransitionPending, setAtlasTransitionPending] = useState(false), [atlasCanvasHolding, setAtlasCanvasHolding] = useState(false);
+  useEffect(() => { if (!atlasTransitionPending) return undefined; const t = window.setTimeout(() => setAtlasTransitionPending(false), ATLAS_FRAME_COMMIT_GATE_SAFETY_TIMEOUT_MS); return () => window.clearTimeout(t); }, [atlasTransitionPending]);
   const atlasTrackerRef = useRef<ReturnType<typeof createRemoteWindowAtlasViewTracker> | null>(null);
     if ((!atlasTrackerRef.current)) atlasTrackerRef.current = createRemoteWindowAtlasViewTracker();
   const daemonStaticStageActiveRef = useRef<boolean>(false);

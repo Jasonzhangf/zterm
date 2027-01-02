@@ -1487,13 +1487,23 @@ describe('useRemoteWindowPlayback owner', () => {
     vi.useRealTimers();
   });
 
-  it('restarts on tick 2 after foreground resume when bytesReceived advances with flat framesDecoded', async () => {
+  it('restarts on tick 4 after foreground resume when bytesReceived advances with flat framesDecoded and force-reattaches srcObject on probe', async () => {
     vi.useFakeTimers();
     const video = document.createElement('video');
     video.play = vi.fn(() => Promise.resolve());
     const receiver = stream('rx-without-decode-resumed');
     const onProjectionError = vi.fn();
     const requestKeyframe = vi.fn(() => true);
+    let srcObjectClears = 0;
+    let currentSrc: MediaStream | null = null;
+    Object.defineProperty(video, 'srcObject', {
+      configurable: true,
+      get: () => currentSrc,
+      set: (value: MediaStream | null) => {
+        if (value === null && currentSrc === receiver) srcObjectClears += 1;
+        currentSrc = value;
+      },
+    });
     let bytes = 1_000;
     const readMediaActivityRef = {
       current: vi.fn(async () => ({
@@ -1521,16 +1531,69 @@ describe('useRemoteWindowPlayback owner', () => {
     }));
 
     act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
-    for (let i = 0; i < 4; i += 1) {
+    // Tick 0 (150ms baseline) + Tick 1 (550ms probe) + Tick 2 (950ms) + Tick 3 (1350ms) must not restart yet.
+    await act(async () => {
+      vi.advanceTimersByTime(150);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    for (let i = 0; i < 3; i += 1) {
       await act(async () => {
-        vi.advanceTimersByTime(500);
+        vi.advanceTimersByTime(400);
         await Promise.resolve();
         await Promise.resolve();
       });
     }
     expect(requestKeyframe).toHaveBeenCalledTimes(1);
+    expect(srcObjectClears).toBeGreaterThanOrEqual(1);
+    expect(onProjectionError).not.toHaveBeenCalled();
+
+    // Tick 4 (1750ms) restarts.
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
     expect(onProjectionError).toHaveBeenCalledTimes(1);
     expect(onProjectionError).toHaveBeenCalledWith('remote window video decode stalled after foreground resume');
+    view.unmount();
+    vi.useRealTimers();
+  });
+
+  it('never drops native foreground resume within 250ms of window focus or visibility hide', async () => {
+    vi.useFakeTimers();
+    const video = document.createElement('video');
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('rx-native-resume-cooldown');
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    const view = renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+    }));
+
+    const playsAfterMount = vi.mocked(video.play).mock.calls.length;
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+      vi.advanceTimersByTime(50);
+    });
+    const playsAfterFocus = vi.mocked(video.play).mock.calls.length;
+    expect(playsAfterFocus).toBeGreaterThan(playsAfterMount);
+
+    // Rapid hide -> native resume within 100ms must still rearm playback.
+    act(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      vi.advanceTimersByTime(50);
+      window.ZTermNativeLifecycle?.notifyForegroundResume();
+      vi.advanceTimersByTime(10);
+    });
+    expect(vi.mocked(video.play).mock.calls.length).toBeGreaterThan(playsAfterFocus);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     view.unmount();
     vi.useRealTimers();
   });

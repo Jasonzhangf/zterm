@@ -4,6 +4,7 @@ import {
   buildMediaSourceKey,
   createDecodedCanvasConsumer,
   createDecodedFrameSourceHub,
+  notifyDecodedSurfaceForegroundResume,
   DECODED_SOURCE_LEASE_POLICY_TABLE,
   decideDecodedSourceLeaseDisposition,
   resolveConsumerBackingSize,
@@ -419,6 +420,62 @@ describe('media-decode decoupled frame source hub', () => {
 
       consumer.dispose();
       expect(listeners.get('visibilitychange')?.size ?? 0).toBe(0);
+      unpublish();
+    } finally {
+      if (prevDoc === undefined) {
+        delete (globalThis as { document?: unknown }).document;
+      } else {
+        (globalThis as { document?: unknown }).document = prevDoc;
+      }
+    }
+  });
+
+  it('unblocks painting on native foreground resume when ArkWeb keeps document.hidden true and re-pauses on hide', () => {
+    const hub = createDecodedFrameSourceHub();
+    const key = buildMediaSourceKey('host-arkweb-vis', 'win-1');
+    const src = makeCanvas(640, 360).canvas;
+    const dst = makeCanvas(640, 360);
+    const listeners = new Map<string, Set<() => void>>();
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    (globalThis as { document?: unknown }).document = {
+      get hidden() {
+        return true;
+      },
+      addEventListener: (event: string, cb: () => void) => {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)!.add(cb);
+      },
+      removeEventListener: (event: string, cb: () => void) => {
+        listeners.get(event)?.delete(cb);
+      },
+    };
+    try {
+      const unpublish = hub.publishSource(key, {
+        streamId: 's-arkweb-vis',
+        targetId: 'win-1',
+        getDrawable: () => src,
+      });
+      const consumer = createDecodedCanvasConsumer({
+        hub,
+        keyOrAlias: key,
+        consumerKind: 'preview',
+        getCanvas: () => dst.canvas,
+        eventDriven: true,
+      });
+      expect(dst.drawImage).not.toHaveBeenCalled();
+
+      notifyDecodedSurfaceForegroundResume();
+      expect(dst.drawImage).toHaveBeenCalledTimes(1);
+
+      hub.notifyFrame(key);
+      expect(dst.drawImage).toHaveBeenCalledTimes(2);
+
+      // Re-hiding clears the native-resume unblock latch.
+      listeners.get('visibilitychange')?.forEach((cb) => cb());
+      hub.notifyFrame(key);
+      expect(dst.drawImage).toHaveBeenCalledTimes(2);
+
+      consumer.dispose();
       unpublish();
     } finally {
       if (prevDoc === undefined) {

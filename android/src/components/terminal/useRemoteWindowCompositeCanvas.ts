@@ -275,12 +275,15 @@ return;
 }
 try {
         if ((cropFocus && cropLayout && cropWindow)) {
-          focusRenderer.draw(video, {
+          const drawn = focusRenderer.draw(video, {
             cropX: cropWindow.offsetX * scaleX,
             cropY: cropWindow.offsetY * scaleY,
             cropW: cropWindow.width * scaleX,
             cropH: cropWindow.height * scaleY,
           });
+          if (!drawn) {
+            return;
+          }
           publishSourceAspect(
             canvas,
             cropWindow.width > 0 && cropWindow.height > 0
@@ -431,6 +434,12 @@ const unsubscribeResume = subscribeNativeForegroundResume(() => {
 
       }
       else {
+        if (focusRenderer?.isContextLost() && contextLostTimer === null) {
+          contextLostTimer = window.setTimeout(() => {
+            contextLostTimer = null;
+            if ((!cancelled && focusRenderer?.isContextLost())) onProjectionError?.('remote window focus canvas WebGL context stayed lost after resume');
+          }, 1500);
+        }
         lastPresentedFrames = null;
         lastThumbnailDrawAt = 0;
         const activeWindows = focusProjectionRef.current.layout?.windows ?? [];
@@ -460,8 +469,7 @@ return () => {
   // Preview refs may be attached by siblings after the main canvas layout effect,
   // or switchPending/focus/geometry may change independently of decoded video frames.
   useEffect(() => {
-        if ((workspaceAtlasPreviews
-      && focusedWindow
+        if ((focusedWindow
       && hasPaintedFocusFrameRef.current
       && !switchPending
       && pendingLayoutBaselineFrameRef.current === null)) redrawDecodedFrame.current?.();
