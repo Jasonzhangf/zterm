@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { buildMediaSourceKey } from '@zterm/shared';
 import {
-  registerFloatingLiveSurface,
+  bindPaneAliasToDecodedSource,
   type FloatingLiveSurfaceSessionContext,
 } from '../lib/floating-live-surface-registry';
+import { resolveWorkspaceHostByConnectionRef } from '../lib/workspace-persistence';
 import type { RemoteWindowOverlayProps, TerminalRemoteWindowSlot } from '../lib/plugin-remote-window/remote-window-contract';
 import type { Host, WorkspaceContent } from '../lib/types';
 import type { TerminalPageProps } from './terminal-page-types';
@@ -86,42 +88,48 @@ export function DetachedFloatingStreamHost({
     if (!node) {
       return;
     }
-    unsubRef.current = registerFloatingLiveSurface(paneKey, {
-      getDrawable: () => {
-        const focusCanvas = node.querySelector('[data-testid="remote-window-focus-display-canvas"]');
-        const validFocusCanvas = focusCanvas instanceof HTMLCanvasElement
-          && focusCanvas.width > 0
-          && focusCanvas.height > 0
-          && focusCanvas.style.opacity !== '0'
-          ? focusCanvas
-          : null;
-        const videoEl = node.querySelector('[data-testid="remote-window-video"]');
-        const validVideo = videoEl instanceof HTMLVideoElement
-          && videoEl.readyState >= 2
-          && videoEl.videoWidth > 0
-          && videoEl.videoHeight > 0
-          ? videoEl
-          : null;
-        return validVideo ?? validFocusCanvas;
+    const resolvedHost = resolveWorkspaceHostByConnectionRef(workspaceHosts ?? [], content.connectionRef);
+    const canonicalHostKey = resolvedHost?.daemonHostId || content.connectionRef;
+    unsubRef.current = bindPaneAliasToDecodedSource(
+      paneKey,
+      buildMediaSourceKey(canonicalHostKey, content.targetRef),
+      {
+        getDrawable: () => {
+          const focusCanvas = node.querySelector('[data-testid="remote-window-focus-display-canvas"]');
+          const validFocusCanvas = focusCanvas instanceof HTMLCanvasElement
+            && focusCanvas.width > 0
+            && focusCanvas.height > 0
+            && focusCanvas.style.opacity !== '0'
+            ? focusCanvas
+            : null;
+          const videoEl = node.querySelector('[data-testid="remote-window-video"]');
+          const validVideo = videoEl instanceof HTMLVideoElement
+            && videoEl.readyState >= 2
+            && videoEl.videoWidth > 0
+            && videoEl.videoHeight > 0
+            ? videoEl
+            : null;
+          return validVideo ?? validFocusCanvas;
+        },
+        getSourceAspect: () => {
+          const videoEl = node.querySelector('[data-testid="remote-window-video"]');
+          if (videoEl instanceof HTMLVideoElement
+            && videoEl.readyState >= 2
+            && videoEl.videoWidth > 0
+            && videoEl.videoHeight > 0) {
+            return videoEl.videoWidth / videoEl.videoHeight;
+          }
+          const focusCanvas = node.querySelector('[data-testid="remote-window-focus-display-canvas"]');
+          if (focusCanvas instanceof HTMLCanvasElement && focusCanvas.width > 0 && focusCanvas.height > 0) {
+            const parsed = Number(focusCanvas.dataset?.paneSourceAspect);
+            return Number.isFinite(parsed) && parsed > 0 ? parsed : focusCanvas.width / focusCanvas.height;
+          }
+          return measuredAspectRef.current;
+        },
+        getSessionContext: () => sessionCtxRef.current,
       },
-      getSourceAspect: () => {
-        const videoEl = node.querySelector('[data-testid="remote-window-video"]');
-        if (videoEl instanceof HTMLVideoElement
-          && videoEl.readyState >= 2
-          && videoEl.videoWidth > 0
-          && videoEl.videoHeight > 0) {
-          return videoEl.videoWidth / videoEl.videoHeight;
-        }
-        const focusCanvas = node.querySelector('[data-testid="remote-window-focus-display-canvas"]');
-        if (focusCanvas instanceof HTMLCanvasElement && focusCanvas.width > 0 && focusCanvas.height > 0) {
-          const parsed = Number(focusCanvas.dataset?.paneSourceAspect);
-          return Number.isFinite(parsed) && parsed > 0 ? parsed : focusCanvas.width / focusCanvas.height;
-        }
-        return measuredAspectRef.current;
-      },
-      getSessionContext: () => sessionCtxRef.current,
-    });
-  }, [paneKey]);
+    );
+  }, [content.connectionRef, content.targetRef, paneKey, workspaceHosts]);
 
   useEffect(() => () => {
     if (unsubRef.current) {

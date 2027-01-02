@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   REMOTE_WINDOW_STAGE_FONT_TIERS,
   applyQuadRailSelection,
+  buildMediaSourceKey,
   formatRemoteWindowAppName,
   normalizeAtlasPolicyOverride,
   readSelectedStageFontTier,
@@ -62,7 +63,7 @@ import { RemoteWindowNetworkHud } from '../components/terminal/RemoteWindowNetwo
 import { decideTerminalPaneClose } from './terminal-page-policy';
 import { resolveFourCornerLayerSpec } from '../components/terminal/four-corner-menu-policy';
 import {
-  registerFloatingLiveSurface,
+  bindPaneAliasToDecodedSource,
   type FloatingLiveSurfaceSessionContext,
 } from '../lib/floating-live-surface-registry';
 
@@ -1206,65 +1207,71 @@ return {
                   unsubs.delete(paneKey);
                 }
                                 if ((node)) {
-                  const unsub = registerFloatingLiveSurface(paneKey, {
-                    getDrawable: () => {
-                      const previewCanvas = preview && stream ? (previews?.get(stream.targetRef) ?? null) : null;
-                      const focusCanvas = node.querySelector('[data-testid="remote-window-focus-display-canvas"]');
-                      const validFocusCanvas = focusCanvas instanceof HTMLCanvasElement
-                        && focusCanvas.width > 0
-                        && focusCanvas.height > 0
-                        && focusCanvas.style.opacity !== '0'
-                        ? focusCanvas
-                        : null;
-                      const videoEl = node.querySelector('[data-testid="remote-window-video"]');
-                      const validVideo = videoEl instanceof HTMLVideoElement
-                        && videoEl.readyState >= 2
-                        && videoEl.videoWidth > 0
-                        && videoEl.videoHeight > 0
-                        ? videoEl
-                        : null;
-                      const railFallback = soloRailCanvasMap.get(stream.targetRef) ?? null;
-                      return preview
-                        ? previewCanvas
-                        : grouped
-                          ? (validFocusCanvas ?? previewCanvas)
-                          : (validVideo ?? validFocusCanvas ?? railFallback);
+                  const resolvedStreamHost = resolveWorkspaceHostByConnectionRef(workspaceHosts ?? [], stream.connectionRef);
+                  const canonicalStreamHostKey = resolvedStreamHost?.daemonHostId || stream.connectionRef;
+                  const unsub = bindPaneAliasToDecodedSource(
+                    paneKey,
+                    buildMediaSourceKey(canonicalStreamHostKey, stream.targetRef),
+                    {
+                      getDrawable: () => {
+                        const previewCanvas = preview && stream ? (previews?.get(stream.targetRef) ?? null) : null;
+                        const focusCanvas = node.querySelector('[data-testid="remote-window-focus-display-canvas"]');
+                        const validFocusCanvas = focusCanvas instanceof HTMLCanvasElement
+                          && focusCanvas.width > 0
+                          && focusCanvas.height > 0
+                          && focusCanvas.style.opacity !== '0'
+                          ? focusCanvas
+                          : null;
+                        const videoEl = node.querySelector('[data-testid="remote-window-video"]');
+                        const validVideo = videoEl instanceof HTMLVideoElement
+                          && videoEl.readyState >= 2
+                          && videoEl.videoWidth > 0
+                          && videoEl.videoHeight > 0
+                          ? videoEl
+                          : null;
+                        const railFallback = soloRailCanvasMap.get(stream.targetRef) ?? null;
+                        return preview
+                          ? previewCanvas
+                          : grouped
+                            ? (validFocusCanvas ?? previewCanvas)
+                            : (validVideo ?? validFocusCanvas ?? railFallback);
+                      },
+                      getSourceAspect: () => {
+                        const previewCanvas = (preview || grouped) && stream ? (previews?.get(stream.targetRef) ?? null) : null;
+                        const focusCanvas = node.querySelector('[data-testid="remote-window-focus-display-canvas"]');
+                        const validFocusCanvas = focusCanvas instanceof HTMLCanvasElement
+                          && focusCanvas.width > 0
+                          && focusCanvas.height > 0
+                          ? focusCanvas
+                          : null;
+                        const videoEl = node.querySelector('[data-testid="remote-window-video"]');
+                        const validVideo = videoEl instanceof HTMLVideoElement
+                          && videoEl.readyState >= 2
+                          && videoEl.videoWidth > 0
+                          && videoEl.videoHeight > 0
+                          ? videoEl
+                          : null;
+                        const railFallback = soloRailCanvasMap.get(stream.targetRef) ?? null;
+                        const knownAspect = paneAspectsRef.current[stream.targetRef];
+                        const previewAspect = Number(previewCanvas?.dataset?.paneSourceAspect);
+                        const focusAspect = Number(validFocusCanvas?.dataset?.paneSourceAspect);
+                        const railAspect = Number(railFallback?.dataset?.paneSourceAspect);
+                        const raw = (preview || grouped)
+                          ? (Number.isFinite(previewAspect) && previewAspect > 0
+                              ? previewAspect
+                              : Number.isFinite(focusAspect) && focusAspect > 0
+                                ? focusAspect
+                                : knownAspect)
+                          : (validVideo
+                              ? validVideo.videoWidth / validVideo.videoHeight
+                              : (typeof knownAspect === 'number' && Number.isFinite(knownAspect) && knownAspect > 0
+                                  ? knownAspect
+                                  : railAspect));
+                        return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
+                      },
+                      getSessionContext: () => floatingPaneSessionCtxRef.current.get(paneKey) ?? null,
                     },
-                    getSourceAspect: () => {
-                      const previewCanvas = (preview || grouped) && stream ? (previews?.get(stream.targetRef) ?? null) : null;
-                      const focusCanvas = node.querySelector('[data-testid="remote-window-focus-display-canvas"]');
-                      const validFocusCanvas = focusCanvas instanceof HTMLCanvasElement
-                        && focusCanvas.width > 0
-                        && focusCanvas.height > 0
-                        ? focusCanvas
-                        : null;
-                      const videoEl = node.querySelector('[data-testid="remote-window-video"]');
-                      const validVideo = videoEl instanceof HTMLVideoElement
-                        && videoEl.readyState >= 2
-                        && videoEl.videoWidth > 0
-                        && videoEl.videoHeight > 0
-                        ? videoEl
-                        : null;
-                      const railFallback = soloRailCanvasMap.get(stream.targetRef) ?? null;
-                      const knownAspect = paneAspectsRef.current[stream.targetRef];
-                      const previewAspect = Number(previewCanvas?.dataset?.paneSourceAspect);
-                      const focusAspect = Number(validFocusCanvas?.dataset?.paneSourceAspect);
-                      const railAspect = Number(railFallback?.dataset?.paneSourceAspect);
-                      const raw = (preview || grouped)
-                        ? (Number.isFinite(previewAspect) && previewAspect > 0
-                            ? previewAspect
-                            : Number.isFinite(focusAspect) && focusAspect > 0
-                              ? focusAspect
-                              : knownAspect)
-                        : (validVideo
-                            ? validVideo.videoWidth / validVideo.videoHeight
-                            : (typeof knownAspect === 'number' && Number.isFinite(knownAspect) && knownAspect > 0
-                                ? knownAspect
-                                : railAspect));
-                      return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
-                    },
-                    getSessionContext: () => floatingPaneSessionCtxRef.current.get(paneKey) ?? null,
-                  });
+                  );
                   unsubs.set(paneKey, unsub);
                 }
               } : undefined}
