@@ -13,6 +13,7 @@ import {
   markForegroundResumeMediaState,
   markForegroundResumeWebRtcStart,
 } from '../../lib/foreground-resume-telemetry';
+import { recordClientFailureTelemetry } from '../../lib/client-failure-telemetry';
 
 export type PlaybackRearmScheduleAction = 'skip' | 'schedule';
 
@@ -891,6 +892,11 @@ if ((!waitingOrStreaming || !receiverMediaStream)) return undefined;
                     if ((plan.restart !== null && health.stalled >= plan.restart)) {
           resumeHealth.current = null;
           markForegroundResumeWebRtcStart(input);
+          recordClientFailureTelemetry({
+            trigger: 'stream-stall',
+            reason: input,
+            extra: { action, stalled: health.stalled, resumed: health.resumed },
+          });
           onProjectionError?.(
             action === 'present' || action === 'resumed-present'
               ? 'remote window video presentation stalled while decoding'

@@ -4,6 +4,7 @@ use crate::operators::android_host_tier_policy::{
     resolve_android_host_tier, shell_backends_for_tier, AndroidHostTier, AndroidHostTierFacts,
     MIN_ANDROID_HOST_API_LEVEL,
 };
+use crate::operators::client_telemetry::ClientTelemetryStore;
 use crate::operators::delivery::DeliveryManager;
 use crate::operators::media_bridge::MediaBridge;
 use crate::operators::net_probe::{detect_lan_ip, detect_tailscale_ip};
@@ -116,6 +117,80 @@ async fn login_relay(
         expires_at,
         user,
     })
+}
+
+async fn ack_telemetry_events(
+    base: &str,
+    access_token: &str,
+    host_id: &str,
+    event_ids: &[String],
+    dns_cache_path: &Path,
+) -> Result<()> {
+    if event_ids.is_empty() {
+        return Ok(());
+    }
+    let ack_url = url::Url::parse(base)?
+        .join("api/telemetry/host-events/ack")?
+        .to_string();
+    let payload = json!({
+        "hostId": host_id,
+        "eventIds": event_ids,
+    });
+    let resp = relay_dns_cache::post_json_with_bearer_dns_fallback(
+        &ack_url,
+        access_token,
+        &payload,
+        Duration::from_secs(10),
+        dns_cache_path,
+    )
+    .await?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        anyhow::bail!("relay telemetry ack failed ({status}): {body}");
+    }
+    Ok(())
+}
+
+async fn pull_pending_telemetry_events(
+    base: &str,
+    access_token: &str,
+    host_id: &str,
+    dns_cache_path: &Path,
+    store: &ClientTelemetryStore,
+) -> Result<usize> {
+    let mut pull_url = url::Url::parse(base)?.join("api/telemetry/host-events")?;
+    pull_url
+        .query_pairs_mut()
+        .append_pair("hostId", host_id)
+        .append_pair("limit", "50");
+    let resp = relay_dns_cache::get_json_with_bearer_dns_fallback(
+        pull_url.as_str(),
+        access_token,
+        Duration::from_secs(10),
+        dns_cache_path,
+    )
+    .await?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        anyhow::bail!("relay telemetry pull failed ({status}): {body}");
+    }
+    let body: Value = resp.json().await?;
+    let events = body
+        .get("events")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if events.is_empty() {
+        return Ok(0);
+    }
+    let result = store.ingest_batch(&events)?;
+    if !result.ack_event_ids.is_empty() {
+        ack_telemetry_events(base, access_token, host_id, &result.ack_event_ids, dns_cache_path)
+            .await?;
+    }
+    Ok(result.newly_written)
 }
 
 fn build_storage_registered_app(
@@ -423,6 +498,7 @@ pub async fn run_relay_loop(
     };
     let base = normalize_relay_base(&relay.relay_url);
     let dns_cache_path = relay_dns_cache::relay_dns_cache_path(&cfg.zterm_dir);
+    let client_telemetry = Arc::new(ClientTelemetryStore::new(&cfg.zterm_dir));
     println!("traversal relay: {base} (host={})", relay.host_id);
 
     let mut reconnect_attempt: u32 = 0;
@@ -602,6 +678,24 @@ pub async fn run_relay_loop(
                                         if write.send(Message::Text(update.to_string())).await.is_err() {
                                             break;
                                         }
+                                        let pull_base = base.clone();
+                                        let pull_token = tokens.access_token.clone();
+                                        let pull_host_id = relay.host_id.clone();
+                                        let pull_dns = dns_cache_path.clone();
+                                        let pull_store = Arc::clone(&client_telemetry);
+                                        tokio::spawn(async move {
+                                            if let Err(err) = pull_pending_telemetry_events(
+                                                &pull_base,
+                                                &pull_token,
+                                                &pull_host_id,
+                                                &pull_dns,
+                                                &pull_store,
+                                            )
+                                            .await
+                                            {
+                                                eprintln!("relay telemetry pull error: {err}");
+                                            }
+                                        });
                                     }
                                     "relay-signal" => {
                                         if let (Some(pid), Some(msg)) = (
@@ -649,6 +743,40 @@ pub async fn run_relay_loop(
                                                     eprintln!("failed to apply global network policy ({primary_net}): {err}");
                                                 }
                                             });
+                                        }
+                                    }
+                                    "client-telemetry-events" => {
+                                        if let Some(events) = parsed
+                                            .get("payload")
+                                            .and_then(|p| p.get("events"))
+                                            .and_then(Value::as_array)
+                                        {
+                                            match client_telemetry.ingest_batch(events) {
+                                                Ok(result) if !result.ack_event_ids.is_empty() => {
+                                                    let ack_base = base.clone();
+                                                    let ack_token = tokens.access_token.clone();
+                                                    let ack_host_id = relay.host_id.clone();
+                                                    let ack_dns = dns_cache_path.clone();
+                                                    let ack_ids = result.ack_event_ids;
+                                                    tokio::spawn(async move {
+                                                        if let Err(err) = ack_telemetry_events(
+                                                            &ack_base,
+                                                            &ack_token,
+                                                            &ack_host_id,
+                                                            &ack_ids,
+                                                            &ack_dns,
+                                                        )
+                                                        .await
+                                                        {
+                                                            eprintln!("relay telemetry ack error: {err}");
+                                                        }
+                                                    });
+                                                }
+                                                Ok(_) => {}
+                                                Err(err) => {
+                                                    eprintln!("relay telemetry ingest error: {err}");
+                                                }
+                                            }
                                         }
                                     }
                                     "relay-error" => {
@@ -919,5 +1047,69 @@ mod tests {
         assert_eq!(dig2, "digest-v2");
         assert_ne!(dig1, dig2);
         let _ = server.await;
+    }
+
+    #[tokio::test]
+    async fn pulls_pending_telemetry_writes_jsonl_and_posts_ack() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let mut requests = Vec::new();
+            for i in 0..2 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap();
+                let req_text = String::from_utf8_lossy(&buf[..n]).to_string();
+                requests.push(req_text);
+                let body = if i == 0 {
+                    json!({
+                        "ok": true,
+                        "hostId": "mac-studio",
+                        "events": [
+                            {
+                                "eventId": "evt-pull-1",
+                                "deviceId": "phone-1",
+                                "platform": "android",
+                                "trigger": "connect-timeout",
+                                "reason": "direct timeout",
+                                "accessToken": "must-strip"
+                            }
+                        ]
+                    })
+                    .to_string()
+                } else {
+                    json!({ "ok": true, "hostId": "mac-studio", "ackedCount": 1 }).to_string()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+            requests
+        });
+
+        let dir = std::env::temp_dir().join(format!("zterm-relay-pull-test-{}", uuid::Uuid::new_v4()));
+        let store = ClientTelemetryStore::new(&dir);
+        let base = format!("http://127.0.0.1:{port}/");
+        let dns_cache = dir.join("relay-dns-cache.json");
+        let written = pull_pending_telemetry_events(&base, "tok-abc", "mac-studio", &dns_cache, &store)
+            .await
+            .expect("pull telemetry");
+        assert_eq!(written, 1);
+
+        let requests = server.await.unwrap();
+        assert!(requests[0].starts_with("GET /api/telemetry/host-events?hostId=mac-studio&limit=50"));
+        assert!(requests[0].to_ascii_lowercase().contains("authorization: bearer tok-abc"));
+        assert!(requests[1].starts_with("POST /api/telemetry/host-events/ack"));
+        assert!(requests[1].contains("evt-pull-1"));
+
+        let content = std::fs::read_to_string(store.log_path()).expect("read telemetry jsonl");
+        assert!(content.contains("evt-pull-1"));
+        assert!(!content.contains("must-strip"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

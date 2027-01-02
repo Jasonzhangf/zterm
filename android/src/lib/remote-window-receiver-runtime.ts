@@ -1,5 +1,6 @@
 // @policy-pep
 import { setConnectionTaskRequired } from './connection-task';
+import { recordClientFailureTelemetry } from './client-failure-telemetry';
 import { reconcileReceiverMediaPlanChip } from './remote-window-receiver-plan-chips';
 import type {
   RemoteWindowStreamIceCandidatePayload,
@@ -473,6 +474,11 @@ entry.rejectTrack = reject;
         error.failureStage = 'track-attach';
         error.lane = role;
         error.elapsedMs = Math.max(0, nowMs() - (entry.trackWaitStartedAt ?? nowMs()));
+        recordClientFailureTelemetry({
+          trigger: 'stream-timeout',
+          reason: error.message,
+          extra: { lane: role, elapsedMs: error.elapsedMs },
+        });
         entry.rejectTrack?.(error);
       }, trackTimeoutMs);
       entry.trackTimeoutIds.set(role, timeoutId);
@@ -611,7 +617,12 @@ if (((isOverview ? entry.overviewTrackAttached : entry.trackAttached))) {
   function awaitNegotiation<T>(entry: ActiveRemoteWindowReceiverStream, step: Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const timer = globalThis.setTimeout(() => {
-        cancel(new Error('Remote window WebRTC negotiation timed out'));
+        const err = new Error('Remote window WebRTC negotiation timed out');
+        recordClientFailureTelemetry({
+          trigger: 'stream-timeout',
+          reason: err.message,
+        });
+        cancel(err);
       }, RTC_NEGOTIATION_STEP_TIMEOUT_MS);
       const clear = () => {
         globalThis.clearTimeout(timer);

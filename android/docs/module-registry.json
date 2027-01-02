@@ -1004,6 +1004,8 @@
         "src/contexts/session-transport-mux-chips.ts",
         "src/lib/foreground-resume-telemetry.ts",
         "src/lib/foreground-resume-telemetry.test.ts",
+        "src/lib/client-failure-telemetry.ts",
+        "src/lib/client-failure-telemetry.test.ts",
         "src/contexts/session-transport-mux-chips.tables.generated.ts",
         "src/lib/foreground-resume-telemetry.tables.generated.ts"
       ]

@@ -27,6 +27,10 @@ import {
 } from '@zterm/shared/connection/cli-slot-config';
 import { TraversalRelayClientDebugStore } from './client-debug-store';
 import {
+  TraversalRelayClientTelemetryStore,
+  type StoredClientTelemetryRecord,
+} from './client-telemetry-store';
+import {
   TraversalRelayStore,
   type TraversalRelayPublicUser,
 } from './store';
@@ -135,7 +139,14 @@ interface SignalMessage {
 }
 
 interface RelayHostEnvelope {
-  type: 'relay-ready' | 'relay-signal' | 'relay-peer-close' | 'relay-error' | 'directory-update' | 'global-network-policy-update';
+  type:
+    | 'relay-ready'
+    | 'relay-signal'
+    | 'relay-peer-close'
+    | 'relay-error'
+    | 'directory-update'
+    | 'global-network-policy-update'
+    | 'client-telemetry-events';
   peerId?: string;
   message?: SignalMessage;
   reason?: string;
@@ -360,6 +371,9 @@ const deviceStreams = new Map<string, DeviceStreamConnection>();
 const liveClientDevices = new Map<string, Set<string>>();
 const liveDaemonDevices = new Map<string, Set<string>>();
 const clientDebugStore = new TraversalRelayClientDebugStore();
+const clientTelemetryStore = new TraversalRelayClientTelemetryStore({
+  filePath: join(dirname(STORE_PATH), 'client-telemetry.json'),
+});
 
 function addLivePresence(map: Map<string, Set<string>>, connectionId: string, userId: string, deviceId: string) {
   const key = deviceKey(userId, deviceId);
@@ -1556,6 +1570,78 @@ serveJson(response, { ok: true, user, deviceId, requestId, delivered });
 })();
 },
   },
+  {
+    id: 'telemetry-client-events-post',
+    methods: ['POST'],
+    exactPaths: ['/api/telemetry/client-events'],
+    auth: 'token-or-query',
+    handle: async ({ request, response, user }) => {
+      const body = await readJsonBody<{ deviceId?: string; events?: unknown[] }>(request);
+      const rawDeviceId = asString(body.deviceId);
+      if (!rawDeviceId) {
+        serveJson(response, { ok: false, message: 'deviceId is required' }, 400);
+        return;
+      }
+      if (!Array.isArray(body.events)) {
+        serveJson(response, { ok: false, message: 'events array is required' }, 400);
+        return;
+      }
+      const deviceId = dataOps.resolveDeviceId(user.id, rawDeviceId);
+      const { acceptedEventIds, newlyStored } = clientTelemetryStore.ingestEvents(
+        user.id,
+        deviceId,
+        body.events,
+      );
+      const pushedToHosts = newlyStored.length > 0
+        ? pushTelemetryEventsToOnlineHosts(user.id, newlyStored)
+        : 0;
+      serveJson(response, { ok: true, user, deviceId, acceptedEventIds, pushedToHosts });
+    },
+  },
+  {
+    id: 'telemetry-host-events-get',
+    methods: ['GET'],
+    exactPaths: ['/api/telemetry/host-events'],
+    auth: 'token-or-query',
+    handle: ({ response, url, user }) => {
+      const hostId = asString(url.searchParams.get('hostId'));
+      if (!hostId) {
+        serveJson(response, { ok: false, message: 'hostId is required' }, 400);
+        return;
+      }
+      const rawLimit = Number.parseInt(asString(url.searchParams.get('limit')) || '50', 10);
+      const includeAcked = asString(url.searchParams.get('includeAcked')).toLowerCase() === 'true';
+      const records = clientTelemetryStore.listPendingForHost(user.id, hostId, {
+        limit: Number.isFinite(rawLimit) ? rawLimit : 50,
+        includeAcked,
+      });
+      serveJson(response, {
+        ok: true,
+        user,
+        hostId,
+        events: records.map((record) => record.event),
+      });
+    },
+  },
+  {
+    id: 'telemetry-host-events-ack',
+    methods: ['POST'],
+    exactPaths: ['/api/telemetry/host-events/ack'],
+    auth: 'token-or-query',
+    handle: async ({ request, response, user }) => {
+      const body = await readJsonBody<{ hostId?: string; eventIds?: unknown[] }>(request);
+      const hostId = asString(body.hostId);
+      if (!hostId) {
+        serveJson(response, { ok: false, message: 'hostId is required' }, 400);
+        return;
+      }
+      const eventIds = Array.isArray(body.eventIds)
+        ? body.eventIds.filter((id): id is string => typeof id === 'string')
+        : [];
+      const { ackedCount } = clientTelemetryStore.ackForHost(user.id, hostId, eventIds);
+      serveJson(response, { ok: true, user, hostId, ackedCount });
+    },
+  },
 ];
 
 function matchRelayRouteRow(row: RelayHttpRouteRow, method: string, pathname: string): string | null {
@@ -1800,6 +1886,27 @@ function clearIdleClientPeersForHost(userId: string, hostId: string, reason: str
   }
 }
 
+function pushTelemetryEventsToOnlineHosts(
+  userId: string,
+  records: StoredClientTelemetryRecord[],
+): number {
+  let pushedToHosts = 0;
+  for (const host of hosts.values()) {
+    if (host.userId !== userId || host.socket.readyState !== WebSocket.OPEN) continue;
+    const matching = records.filter((record) => {
+      const target = record.event.targetHostId?.trim();
+      return !target || target === host.hostId;
+    });
+    if (matching.length === 0) continue;
+    sendHostEnvelope(host.socket, {
+      type: 'client-telemetry-events',
+      payload: { events: matching.map((record) => record.event) },
+    });
+    pushedToHosts += 1;
+  }
+  return pushedToHosts;
+}
+
 function broadcastGlobalNetworkPolicy(userId: string, policy: GlobalNetworkPriorityPolicy) {
   const payload = policy as unknown as Record<string, unknown>;
   Array.from(hosts.values())
@@ -2018,6 +2125,13 @@ if ((currentNetworkPolicy)) sendHostEnvelope(ws, {
     type: 'global-network-policy-update',
     payload: currentNetworkPolicy as unknown as Record<string, unknown>,
   });
+const pendingTelemetry = clientTelemetryStore.listPendingForHost(user.id, hostId, { limit: 50 });
+if (pendingTelemetry.length > 0) {
+  sendHostEnvelope(ws, {
+    type: 'client-telemetry-events',
+    payload: { events: pendingTelemetry.map((record) => record.event) },
+  });
+}
 ws.on('message', (raw) => {
     try {
       if ((hosts.get(key) !== host)) {
