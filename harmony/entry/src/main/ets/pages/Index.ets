@@ -798,6 +798,7 @@ class NetworkBridge {
   private runJs: ((script: string) => void) | null = null;
   private debounceTimer: number = -1;
   private startedAt: number = 0;
+  private lastNetworkFingerprint: string = '';
 
   start(runJs: (script: string) => void): void {
     this.runJs = runJs;
@@ -822,6 +823,21 @@ class NetworkBridge {
     }
   }
 
+  private computeNetworkFingerprint(rawJson: string): string {
+    try {
+      const parsed = JSON.parse(rawJson) as HarmonyLocalAddressesPayload;
+      const connected = parsed.connected ? '1' : '0';
+      const connType = parsed.connectionType ?? 'unknown';
+      const addrs = (parsed.addresses ?? [])
+        .map((item) => (item.address ?? '').trim().toLowerCase())
+        .filter((addr) => addr.length > 0 && addr !== '::1' && !addr.startsWith('fe80:') && !addr.startsWith('169.254.') && !addr.startsWith('127.'))
+        .sort();
+      return `${connected}|${connType}|${addrs.join(',')}`;
+    } catch {
+      return '';
+    }
+  }
+
   private scheduleNotify(): void {
     this.cachedAddressesAt = 0;
     if (Date.now() - this.startedAt < 800) {
@@ -832,8 +848,13 @@ class NetworkBridge {
     }
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = -1;
+      const nextFingerprint = this.computeNetworkFingerprint(this.getLocalAddressesJson());
+      if (this.lastNetworkFingerprint.length > 0 && nextFingerprint === this.lastNetworkFingerprint) {
+        return;
+      }
+      this.lastNetworkFingerprint = nextFingerprint;
       this.runJs?.(NATIVE_NETWORK_CHANGE_SCRIPT);
-    }, 150);
+    }, 400);
   }
 
   private cachedAddressesJson: string = '';

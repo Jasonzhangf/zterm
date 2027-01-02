@@ -8,7 +8,11 @@ import { runtimeDebug } from '../lib/runtime-debug';
 import { subscribeNativeForegroundResume, subscribeNativeNetworkChange } from '../lib/native-lifecycle-channel';
 import type { Session } from '../lib/types';
 import { projectNetworkIdentitySnapshotError, type NetworkIdentityRuntime } from '../lib/network-identity';
-import { invalidateHarmonyLocalAddressesCache } from '../plugins/NetworkIdentityPlugin';
+import type { NativeLocalAddressesSnapshot } from '@zterm/shared';
+import {
+  invalidateHarmonyLocalAddressesCache,
+  readNativeLocalNetworkAddresses,
+} from '../plugins/NetworkIdentityPlugin';
 import type {
   SessionTargetNetworkProbeFailure,
   SessionTargetNetworkSignal,
@@ -87,6 +91,22 @@ return undefined;
 }, [appForegroundActive, setActiveBodySubscriptionSuppressed, setLiveSessionIds]);
 }
 
+const VOLATILE_ADDRESS_PREFIXES = ['fe80:', '169.254.', '127.'] as const;
+
+export function buildLocalAddressesFingerprint(
+  snapshot: NativeLocalAddressesSnapshot | null | undefined,
+): string | null {
+  if (!snapshot || !Array.isArray(snapshot.addresses) || snapshot.addresses.length === 0) {
+    return null;
+  }
+  const stable = snapshot.addresses
+    .map((entry) => (typeof entry?.address === 'string' ? entry.address.trim().toLowerCase() : ''))
+    .filter((addr) => addr.length > 0 && addr !== '::1' && !VOLATILE_ADDRESS_PREFIXES.some((prefix) => addr.startsWith(prefix)))
+    .sort();
+  if (stable.length === 0) return null;
+  return `${snapshot.connected ? '1' : '0'}|${snapshot.connectionType || 'unknown'}|${Array.from(new Set(stable)).join(',')}`;
+}
+
 export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOptions) {
   const {
     sessionsRef,
@@ -124,6 +144,7 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
   };
   const foregroundProjectionActiveRef = useRef(true);
   const nativeNetworkGenerationRef = useRef(0);
+  const lastNativeNetworkFingerprintRef = useRef<string | null>(null);
   const dispatchingNativeNetworkChangeRef = useRef(false);
   const projectForegroundActive = useCallback((active: boolean) => {
 if ((foregroundProjectionActiveRef.current === active)) return undefined;
@@ -238,31 +259,78 @@ return undefined;
   useEffect(() => subscribeNativeForegroundResume(onNativeForegroundResume), [onNativeForegroundResume]);
 
   useEffect(() => subscribeNativeNetworkChange(() => {
-invalidateHarmonyLocalAddressesCache();
-if ((dispatchingNativeNetworkChangeRef.current)) return undefined;
-if ((typeof document !== 'undefined' && document.visibilityState === 'hidden')) return undefined;
-const runtime = callbacksRef.current.networkIdentity;
-if ((runtime)) {
-  const sample = runtime.ingestNetworkStatus({ connected: true, connectionType: 'unknown' });
-  callbacksRef.current.notifyTargetNetworkSignal({
-    source: 'window-online',
-    connected: true,
-    connectionType: 'unknown',
-    networkGeneration: sample.generation,
-    fingerprintChanged: true,
-  });
-}
-else callbacksRef.current.notifyTargetNetworkSignal({
-    source: 'window-online',
-    connected: true,
-    connectionType: 'unknown',
-    networkGeneration: ++nativeNetworkGenerationRef.current,
-    fingerprintChanged: true,
-  });
-runtimeDebug('app.native.network-change', {});
-void callbacksRef.current.auditOpenTabsAgainstRemoteSessions('network-status-change').catch(() => undefined);
-return undefined;
-}), []);
+    invalidateHarmonyLocalAddressesCache();
+    if (dispatchingNativeNetworkChangeRef.current) return undefined;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return undefined;
+    void (async () => {
+      let snapshot: NativeLocalAddressesSnapshot = {
+        connected: true,
+        connectionType: 'unknown',
+        addresses: [],
+      };
+      try {
+        snapshot = await readNativeLocalNetworkAddresses();
+      } catch {
+        // Fall through with empty addresses so we probe conservatively instead of killing.
+      }
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (snapshot.connected === false) {
+        runtimeDebug('app.native.network-change.offline', {
+          connectionType: snapshot.connectionType || 'unknown',
+        });
+        return;
+      }
+      const fp = buildLocalAddressesFingerprint(snapshot);
+      const runtime = callbacksRef.current.networkIdentity;
+      let reallyChanged = false;
+      if (fp !== null) {
+        if (lastNativeNetworkFingerprintRef.current === null) {
+          lastNativeNetworkFingerprintRef.current = fp;
+          reallyChanged = false;
+        } else if (lastNativeNetworkFingerprintRef.current === fp) {
+          reallyChanged = false;
+        } else {
+          lastNativeNetworkFingerprintRef.current = fp;
+          reallyChanged = true;
+        }
+      }
+      const connectionType = snapshot.connectionType || 'unknown';
+      if (runtime) {
+        const sample = runtime.ingestNetworkStatus({ connected: true, connectionType });
+        const fingerprintChanged = fp !== null ? reallyChanged : sample.fingerprintChanged;
+        const networkGeneration = fingerprintChanged
+          ? Math.max(sample.generation, ++nativeNetworkGenerationRef.current)
+          : sample.generation;
+        callbacksRef.current.notifyTargetNetworkSignal({
+          source: 'capacitor',
+          connected: true,
+          connectionType,
+          networkGeneration,
+          fingerprintChanged,
+        });
+        runtimeDebug('app.native.network-change', { fingerprintChanged, connectionType });
+        if (fingerprintChanged) {
+          void callbacksRef.current.auditOpenTabsAgainstRemoteSessions('network-status-change').catch(() => undefined);
+        }
+        return;
+      }
+      const networkGeneration = reallyChanged
+        ? ++nativeNetworkGenerationRef.current
+        : nativeNetworkGenerationRef.current;
+      callbacksRef.current.notifyTargetNetworkSignal({
+        source: 'capacitor',
+        connected: true,
+        connectionType,
+        networkGeneration,
+        fingerprintChanged: reallyChanged,
+      });
+      runtimeDebug('app.native.network-change', { fingerprintChanged: reallyChanged, connectionType });
+      if (reallyChanged) {
+        void callbacksRef.current.auditOpenTabsAgainstRemoteSessions('network-status-change').catch(() => undefined);
+      }
+    })();
+    return undefined;
+  }), []);
 
   useEffect(() => {
     const markHidden = () => {

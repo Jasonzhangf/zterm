@@ -728,4 +728,118 @@ describe('useOpenTabLifecycleEffects', () => {
       warnSpy.mockRestore();
     }
   });
+
+  it('ignores repeated native network change jitter when local address fingerprint is unchanged and fires only on real switch', async () => {
+    const notifyTargetNetworkSignal = vi.fn();
+    const auditOpenTabsAgainstRemoteSessions = vi.fn(async () => undefined);
+    let currentAddresses = {
+      connected: true,
+      connectionType: 'cellular',
+      addresses: [
+        { address: '10.60.35.178', interfaceName: 'rmnet0', family: 'ipv4', vpn: false, transport: 'cellular' },
+        { address: 'fe80::1234', interfaceName: 'rmnet0', family: 'ipv6', vpn: false, transport: 'cellular' },
+      ],
+    };
+    const prevBridge = (globalThis as typeof globalThis & { ZTermHarmonyNetwork?: unknown }).ZTermHarmonyNetwork;
+    (globalThis as typeof globalThis & { ZTermHarmonyNetwork?: unknown }).ZTermHarmonyNetwork = {
+      getLocalAddressesJson: () => JSON.stringify(currentAddresses),
+    };
+
+    const Harness = () => {
+      const sessionsRef = useRef<Session[]>([baseSession]);
+      const openTabStateRef = useRef({ tabs: [{ sessionId: 's1' }], activeSessionId: 's1' });
+      const foregroundRefreshRuntimeRef = useRef(createForegroundRefreshRuntime());
+      useOpenTabLifecycleEffects({
+        sessionsRef,
+        openTabStateRef,
+        foregroundRefreshRuntimeRef,
+        onForegroundResume: vi.fn(),
+        auditOpenTabsAgainstRemoteSessions,
+        notifyTargetNetworkSignal,
+        reportTargetNetworkProbeError: vi.fn(),
+        bumpFollowResetEpoch: vi.fn(),
+      });
+      return <div>mounted</div>;
+    };
+
+    const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 15));
+
+    try {
+      render(<Harness />);
+      // Baseline event: establishes fingerprint, probe-only (fingerprintChanged=false).
+      window.ZTermNativeLifecycle?.notifyNetworkChange?.();
+      await flush();
+      expect(notifyTargetNetworkSignal).toHaveBeenCalledTimes(1);
+      expect(notifyTargetNetworkSignal).toHaveBeenLastCalledWith(expect.objectContaining({
+        fingerprintChanged: false,
+        connectionType: 'cellular',
+      }));
+      expect(auditOpenTabsAgainstRemoteSessions).not.toHaveBeenCalled();
+
+      // Volatile link-local change with same IPv4/bearer: still fingerprintChanged=false!
+      currentAddresses = {
+        ...currentAddresses,
+        addresses: [
+          { address: '10.60.35.178', interfaceName: 'rmnet0', family: 'ipv4', vpn: false, transport: 'cellular' },
+          { address: 'fe80::9999', interfaceName: 'rmnet0', family: 'ipv6', vpn: false, transport: 'cellular' },
+        ],
+      };
+      window.ZTermNativeLifecycle?.notifyNetworkChange?.();
+      await flush();
+      expect(notifyTargetNetworkSignal).toHaveBeenCalledTimes(2);
+      expect(notifyTargetNetworkSignal).toHaveBeenLastCalledWith(expect.objectContaining({
+        fingerprintChanged: false,
+        networkGeneration: 0,
+      }));
+      expect(auditOpenTabsAgainstRemoteSessions).not.toHaveBeenCalled();
+
+      // Real bearer + IP switch (cellular -> wifi): fingerprintChanged=true & generation advances!
+      currentAddresses = {
+        connected: true,
+        connectionType: 'wifi',
+        addresses: [
+          { address: '192.168.0.10', interfaceName: 'wlan0', family: 'ipv4', vpn: false, transport: 'wifi' },
+        ],
+      };
+      window.ZTermNativeLifecycle?.notifyNetworkChange?.();
+      await flush();
+      expect(notifyTargetNetworkSignal).toHaveBeenCalledTimes(3);
+      expect(notifyTargetNetworkSignal).toHaveBeenLastCalledWith(expect.objectContaining({
+        fingerprintChanged: true,
+        connectionType: 'wifi',
+        networkGeneration: 1,
+      }));
+      expect(auditOpenTabsAgainstRemoteSessions).toHaveBeenCalledTimes(1);
+    } finally {
+      (globalThis as typeof globalThis & { ZTermHarmonyNetwork?: unknown }).ZTermHarmonyNetwork = prevBridge;
+    }
+  });
+
+  it('never blindly sets fingerprintChanged=true when no native address bridge is present', async () => {
+    const notifyTargetNetworkSignal = vi.fn();
+    const Harness = () => {
+      const sessionsRef = useRef<Session[]>([baseSession]);
+      const openTabStateRef = useRef({ tabs: [{ sessionId: 's1' }], activeSessionId: 's1' });
+      const foregroundRefreshRuntimeRef = useRef(createForegroundRefreshRuntime());
+      useOpenTabLifecycleEffects({
+        sessionsRef,
+        openTabStateRef,
+        foregroundRefreshRuntimeRef,
+        onForegroundResume: vi.fn(),
+        auditOpenTabsAgainstRemoteSessions: vi.fn(async () => undefined),
+        notifyTargetNetworkSignal,
+        reportTargetNetworkProbeError: vi.fn(),
+        bumpFollowResetEpoch: vi.fn(),
+      });
+      return <div>mounted</div>;
+    };
+
+    render(<Harness />);
+    window.ZTermNativeLifecycle?.notifyNetworkChange?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 15));
+    expect(notifyTargetNetworkSignal).toHaveBeenCalledTimes(1);
+    expect(notifyTargetNetworkSignal).toHaveBeenLastCalledWith(expect.objectContaining({
+      fingerprintChanged: false,
+    }));
+  });
 });

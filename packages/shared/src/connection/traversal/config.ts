@@ -311,6 +311,7 @@ if ((shouldBuildRtcCandidates)) {
     const parsedSignalUrl = new URL(signalUrl);
         if ((relaySignalUrl && relayHostId)) parsedSignalUrl.searchParams.set('hostId', relayHostId);
         if ((relayDeviceId)) parsedSignalUrl.searchParams.set('deviceId', relayDeviceId);
+        parsedSignalUrl.searchParams.set('lane', 'rtc-direct');
     rtcCandidates.push({
       id: directoryRtcDirectEndpoint?.id || (relayHostId ? `rtc-direct:${relayHostId}` : `rtc-direct:${parsedSignalUrl.toString()}`),
       kind: 'rtc',
@@ -329,6 +330,7 @@ if ((shouldBuildRtcCandidates)) {
     const parsedSignalUrl = new URL(signalUrl);
         if ((relaySignalUrl && relayHostId)) parsedSignalUrl.searchParams.set('hostId', relayHostId);
         if ((relayDeviceId)) parsedSignalUrl.searchParams.set('deviceId', relayDeviceId);
+        parsedSignalUrl.searchParams.set('lane', 'rtc-relay');
     rtcCandidates.push({
       id: directoryRelayEndpoint?.id || `relay-rtc:${relayHostId || parsedSignalUrl.toString()}`,
       kind: 'rtc',
